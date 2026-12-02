@@ -51,28 +51,58 @@
     write('hero-brier', formats.four(view.baseline.brier));
   }
 
+  const shortLabels = { cancelling: 'Cancelling', partial: 'Partial', reinforcing: 'Reinforcing' };
+  const baselineColor = '#4d4d4d';
+  const comparisonColor = '#006699';
+  let chartWidth;
+
+  function separateLabels(entries, minY, maxY) {
+    const ordered = [...entries].sort((a, b) => a.y - b.y);
+    let nextY = minY;
+    for (const entry of ordered) {
+      entry.labelY = Math.max(entry.y, nextY);
+      nextY = entry.labelY + 17;
+    }
+    const offset = Math.max(0, ordered.at(-1).labelY - maxY);
+    for (const entry of ordered) entry.labelY -= offset;
+    return entries;
+  }
+
   function drawChart(view) {
     const baseline = lab.plotPoints(data, state, 'cancelling');
     const comparison = lab.plotPoints(data, state, state.comparison);
-    const left = 57, right = 768, top = 16, bottom = 225;
+    const plot = element('coverage-plot');
+    chartWidth = Math.round(plot.clientWidth);
+    const width = chartWidth || 920;
+    const compact = width < 540;
+    const height = compact ? 270 : 328;
+    const left = compact ? 45 : 48;
+    const right = width - (compact ? 94 : 116);
+    const top = 25;
+    const bottom = height - 44;
+    plot.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
     const logMin = Math.log2(baseline[0].n);
     const logSpan = Math.log2(baseline.at(-1).n) - logMin || 1;
     const x = n => left + (right - left) * (Math.log2(n) - logMin) / logSpan;
     const y = value => bottom - (bottom - top) * value;
     const selected = x(state.n);
     const nominalY = y(view.baseline.nominal_coverage);
+    const nominalPercent = `${100 * view.baseline.nominal_coverage}%`;
     const grid = [0, 0.25, 0.5, 0.75, 1].map(tick => (
-      `<path d="M${left},${y(tick)}H${right}" stroke="var(--line)"/>` +
-      `<text x="${left - 11}" y="${y(tick) + 4.5}" text-anchor="end">${100 * tick}%</text>`
+      `<path d="M${left},${y(tick)}H${right}" stroke="var(--grid)"/>` +
+      `<text x="${left - 7}" y="${y(tick) + 4.5}" text-anchor="end">${100 * tick}%</text>`
     )).join('');
-    const ticks = baseline.map(({ n }) => (
-      `<text x="${x(n)}" y="253" text-anchor="middle" class="${n === state.n ? 'is-selected' : ''}">${integers.format(n)}</text>`
-    )).join('');
+    const ticks = baseline.map(({ n }) => {
+      const label = compact && n >= 1000 ? `${n / 1000}k` : integers.format(n);
+      const className = n === state.n ? 'is-selected' : '';
+      return `<text x="${x(n)}" y="${bottom + 19}" text-anchor="middle" class="${className}">${label}</text>`;
+    }).join('');
 
     function series(points, color, alignment, diamond) {
       const lines = points.map(point => `${x(point.n)},${y(point.value)}`).join(' ');
       const dots = points.map(({ n, value }) => {
-        const size = n === state.n ? 7 : 4.3;
+        const size = n === state.n ? 4.8 : 2.8;
         const cx = x(n), cy = y(value);
         const tooltip = `<title>${labels[alignment]} at ${integers.format(n)} observations: ${formats.percent(value)}</title>`;
         if (diamond) {
@@ -80,34 +110,53 @@
         }
         return `<circle cx="${cx}" cy="${cy}" r="${size}">${tooltip}</circle>`;
       }).join('');
-      return `<polyline points="${lines}" fill="none" stroke="${color}" stroke-width="3.2" stroke-linejoin="round"/>` +
-        `<g fill="${color}" stroke="var(--panel)" stroke-width="1.6">${dots}</g>`;
+      return `<polyline points="${lines}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/>` +
+        `<g fill="${color}" stroke="white" stroke-width=".7">${dots}</g>`;
     }
 
-    element('plot-drawing').innerHTML = grid +
-      `<path d="M${left},${nominalY}H${right}" stroke="var(--muted)" stroke-dasharray="4 5"/>` +
-      `<rect x="${selected - 11}" y="${top - 5}" width="22" height="${bottom - top + 10}" rx="4" fill="var(--text)" opacity=".075"/>` +
-      series(baseline, 'var(--green)', 'cancelling', false) +
-      series(comparison, 'var(--orange)', state.comparison, true) + ticks;
+    const endLabels = separateLabels([
+      { text: 'Cancelling', y: y(baseline.at(-1).value), color: baselineColor },
+      { text: shortLabels[state.comparison], y: y(comparison.at(-1).value), color: comparisonColor },
+      { text: compact ? `${nominalPercent} target` : `Nominal ${nominalPercent}`, y: nominalY, color: '#818181' },
+    ], top - 11, bottom + 2).map(entry => (
+      `<path d="M${right},${entry.y} L${right + 10},${entry.labelY}" stroke="${entry.color}" stroke-width=".8"/>` +
+      `<text class="endpoint" x="${right + 14}" y="${entry.labelY + 4}">${entry.text}</text>`
+    )).join('');
+    const labelOnRight = state.n === baseline[0].n || (compact && state.n === baseline[1].n);
+    const valueX = selected + (labelOnRight ? 8 : -8);
+    const textAnchor = labelOnRight ? 'start' : 'end';
+    const selectedLabels = separateLabels([
+      { text: formats.percent(view.baseline[state.metric]), y: y(view.baseline[state.metric]) - 11, color: baselineColor },
+      { text: formats.percent(view.comparison[state.metric]), y: y(view.comparison[state.metric]) - 11, color: comparisonColor },
+    ], top - 11, bottom - 8).map(entry => (
+      `<text class="selected-value" x="${valueX}" y="${entry.labelY}" text-anchor="${textAnchor}" style="fill:${entry.color}">${entry.text}</text>`
+    )).join('');
+    const xTitle = `<text x="${(left + right) / 2}" y="${height - 5}" text-anchor="middle">Sample size</text>`;
 
-    write('plot-desc', `${metrics[state.metric]} for cancelling and ${labels[state.comparison].toLowerCase()} errors by sample size. ` +
-      `At ${integers.format(state.n)} observations the two values are ${formats.percent(view.baseline[state.metric])} and ` +
-      `${formats.percent(view.comparison[state.metric])}.`);
-    write('coverage-subtitle', `${metrics[state.metric]} · ${integers.format(view.paired.replicates)} paired repeats per size`);
-    write('comparison-key', labels[state.comparison]);
-    const baselineReadout = create('strong', formats.percent(view.baseline[state.metric]), 'baseline');
-    const comparisonReadout = create('strong', formats.percent(view.comparison[state.metric]), 'comparison');
+    element('plot-drawing').innerHTML = grid +
+      `<path d="M${left},${nominalY}H${right}" stroke="#818181" stroke-dasharray="4 4"/>` +
+      `<path d="M${selected},${top - 6}V${bottom}" stroke="#b3b3b3" stroke-dasharray="2 4"/>` +
+      series(baseline, baselineColor, 'cancelling', false) +
+      series(comparison, comparisonColor, state.comparison, true) + endLabels + selectedLabels + ticks + xTitle;
+
+    const n = integers.format(state.n);
+    const baselinePercent = formats.percent(view.baseline[state.metric]);
+    const comparisonPercent = formats.percent(view.comparison[state.metric]);
+    const comparisonLabel = state.comparison === 'partial' ? 'partially cancelling' : 'reinforcing';
+    write('plot-title', `At ${n} observations, coverage is ${baselinePercent} with cancelling errors and ${comparisonPercent} with ${comparisonLabel} errors.`);
+    write('plot-desc', `${metrics[state.metric]} for cancelling and ${comparisonLabel} errors by sample size.`);
+    write('coverage-subtitle', `${metrics[state.metric]} (%) · ${integers.format(view.paired.replicates)} paired repetitions per sample size`);
     element('coverage-readout').replaceChildren(
-      baselineReadout, ' cancelling', '  /  ', comparisonReadout, ` ${labels[state.comparison].toLowerCase()}`,
+      `At ${n} observations, coverage is `, create('strong', baselinePercent), ' with cancelling errors and ',
+      create('strong', comparisonPercent), ` with ${comparisonLabel} errors.`,
     );
-    write('pair-readout', `Simulated Wald gap (cancelling − comparison) ${formats.points(view.paired.coverage_diff)} ` +
+    write('pair-readout', `Simulated Wald difference (cancelling − comparison) ${formats.points(view.paired.coverage_diff)} ` +
       `± ${formats.points(view.paired.paired_mcse)} Monte Carlo SE.`);
   }
 
   function showBias(view) {
     const baselineActive = state.alignment === 'cancelling';
-    const tone = baselineActive ? 'baseline-tone' : 'comparison-tone';
-    const fill = baselineActive ? 'var(--green)' : 'var(--orange)';
+    const fill = baselineActive ? baselineColor : comparisonColor;
     const rows = view.strata.map(({ stratum, bias }) => {
       const row = create('li', undefined, 'stratum');
       const track = create('span', undefined, 'track');
@@ -118,11 +167,10 @@
       bar.style.width = `${width}%`;
       bar.style.background = fill;
       track.append(bar);
-      row.append(create('span', stratum), track, create('strong', formats.signed(bias), tone));
+      row.append(create('span', stratum), track, create('strong', formats.signed(bias)));
       return row;
     });
     element('strata').replaceChildren(...rows);
-    element('bias-total').className = tone;
     write('bias-total', formats.signed(view.biasTotal));
     const explanations = {
       cancelling: 'Positive and negative contributions offset in expectation.',
@@ -130,9 +178,10 @@
       partial: 'Some contributions offset, leaving a residual bias.',
     };
     write('bias-explanation', `${explanations[state.alignment]} Sharp absolute bias bound ${formats.fixed(view.active.envelope)}.`);
-    write('comparison-alignment', labels[state.comparison]);
-    element('baseline-alignment').setAttribute('aria-pressed', baselineActive);
-    element('comparison-alignment').setAttribute('aria-pressed', !baselineActive);
+    const alignment = element('bias-alignment');
+    alignment.options[1].value = state.comparison;
+    alignment.options[1].textContent = labels[state.comparison];
+    alignment.value = state.alignment;
   }
 
   function resultRow(label, left, right) {
@@ -159,7 +208,7 @@
 
   function showPrecision(view) {
     const design = ['overlap', 'rate'].map(id => element(id).selectedOptions[0].textContent);
-    write('precision-context', `${integers.format(state.n)} observations · ${design.join(' · ')}`);
+    write('precision-context', `Table 1. ${integers.format(state.n)} observations · ${design.join(' · ')}`);
     write('precision-comparison', labels[state.comparison]);
     const rows = precisionFields.map(([label, key, format]) => (
       resultRow(label, format(view.baseline[key]), format(view.comparison[key]))
@@ -169,9 +218,9 @@
 
   function showFixed() {
     const view = lab.summarize(data, state);
-    for (const button of element('samples').querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', Number(button.dataset.n) === state.n);
-    }
+    const size = integers.format(state.n);
+    write('sample-size-value', size);
+    element('sample-size').setAttribute('aria-valuetext', `${size} observations`);
     drawChart(view);
     showBias(view);
     showPrecision(view);
@@ -243,13 +292,13 @@
   try {
     fixedHero();
     const sizes = lab.plotPoints(data, state, 'cancelling').map(point => point.n);
-    for (const n of sizes) {
-      const button = create('button', integers.format(n));
-      button.type = 'button';
-      button.dataset.n = n;
-      button.addEventListener('click', () => { state.n = n; showFixed(); });
-      element('samples').append(button);
-    }
+    const slider = element('sample-size');
+    slider.max = sizes.length - 1;
+    slider.value = sizes.indexOf(state.n);
+    slider.addEventListener('input', event => {
+      state.n = sizes[Number(event.target.value)];
+      showFixed();
+    });
     for (const id of ['overlap', 'rate', 'comparison', 'metric']) {
       element(id).addEventListener('change', event => {
         const value = event.target.value;
@@ -258,9 +307,16 @@
         showFixed();
       });
     }
-    element('baseline-alignment').addEventListener('click', () => { state.alignment = 'cancelling'; showFixed(); });
-    element('comparison-alignment').addEventListener('click', () => { state.alignment = state.comparison; showFixed(); });
+    element('bias-alignment').addEventListener('change', event => {
+      state.alignment = event.target.value;
+      showFixed();
+    });
     showFixed();
+    new ResizeObserver(() => {
+      if (Math.round(element('coverage-plot').clientWidth) !== chartWidth) {
+        drawChart(lab.summarize(data, state));
+      }
+    }).observe(element('coverage-plot'));
 
     if (data.refit?.length) {
       const refitSizes = [...new Set(data.refit.map(row => row.n))].sort((a, b) => a - b);

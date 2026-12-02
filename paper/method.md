@@ -1,4 +1,4 @@
-# Equal predictive loss, different AIPW inference
+# AIPW inference at equal predictive loss
 
 ## Question and estimand
 
@@ -29,7 +29,7 @@ $$
 
 Set both arm signs equal to the sign of $q_x-e_x$ in every nonzero term to attain the upper endpoint. Negating both arms attains the lower endpoint. This is the familiar AIPW bias identity applied to a sign-constrained experiment. [Misspecification bias derivation](https://doi.org/10.1002/bimj.202100118) · [Another derivation and cancellation example](https://doi.org/10.3758/s13428-026-02999-x) · [Algebra and enumeration checks](../validation/fixed_checks.csv)
 
-### A sharp bound in standard-error units
+### Sharp bound in standard-error units
 
 Assume $m_1-m_0=\tau$ is constant and both arm errors in stratum $x$ share a signed value $d_x$. With the unit-variance noise used here, the true-centered second moment is
 
@@ -61,7 +61,11 @@ The normal ablation first changes $B$ at the cancelling score SD, then changes t
 
 Marginal coverage MCSE is $\sqrt{\widehat p(1-\widehat p)/R}$ for $R$ repetitions. Paired coverage MCSE is the sample SD of the within-repetition coverage-indicator differences divided by $\sqrt R$. The archived counts let a reader reproduce both quantities. Wilson Monte Carlo intervals give context for zero-hit rows, where the marginal plug-in MCSE itself is zero. [Paired counts](../validation/fixed_pairs.csv) · [Wilson references](../validation/mc_intervals.csv) · [Simulation reporting framework](https://doi.org/10.1002/sim.8086)
 
-## What survives refitting
+![Fixed-model coverage by overlap, nuisance-error rate and sign pattern.](../validation/rate-grid.png)
+
+<sub>Observed coverage across the fixed-model grid. The reference line marks the nominal level.</sub>
+
+## Cross-fitted nuisance models
 
 Let $U,V$ be independent equiprobable signs, $e(U)=1/2+sU$ and $Y=bU+cV+\tau A+\epsilon$. The overlap parameter $s$ and signal coefficients are in the published design table. The candidate **U-only** fits arm-specific group means on $U$, and **V-only** fits them on $V$. Both fit the same pooled propensity. The correctly specified benchmark uses all $(U,V)$ cells for both nuisances. Each repetition fits all three candidates in two folds, scoring each fold using the other fold’s fit. Fit on counts is exact for the sample group means and binomial totals. Half-count smoothing keeps the fitted propensities interior, and an empty outcome cell falls back to its arm mean or the pooled mean if the arm is empty. [Design table](../validation/refit_parameters.csv) · [Training and scores](../R/refit.R)
 
@@ -73,7 +77,7 @@ $$
 
 Given $A=a$, the mean of $U$ is $2s(2a-1)$ and its variance is $1-4s^2$. The factual MSEs are therefore $1+c^2$ for U-only and $1+b^2(1-4s^2)$ for V-only. Choosing $c=b\sqrt{1-4s^2}$ makes them equal. The Brier losses are identical because the propensity model is shared. U-only’s error is $-cV$ in both arms, so its signed bias is proportional to $E[UV]=0$. V-only’s errors are $b[2s(2a-1)-U]$, always opposite in sign to $U$. They align with $q-e=-sU$, give bias $4bs$ and attain the absolute-bias bound for their own cell magnitudes. The perturbation multiplies $c$ by a declared factor to move away from exact risk calibration. [Exact limits](../validation/refit_population.csv) · [Perturbation results](../validation/refit_perturbed.csv)
 
-### Why score variance can fail after refitting
+### First-order variance after refitting
 
 For U-only, let $p_u=P(U=u)$ and $e_u=P(A=1\mid U=u)$. The derivative of $E[\psi]$ with respect to the treated outcome group mean is $p_u(1-e_u/q)$. The influence function of that mean is $A\mathbf 1(U=u)(Y-g_1(u))/(p_u e_u)$. Their product adds to the direct score’s treated residual coefficient $1/q$ and changes it to $1/e_u$. The control derivative is $p_u[(1-e_u)/(1-q)-1]$, so the control coefficient becomes $-1/(1-e_u)$. With equal fold sizes, each half supplies the training contribution for the other half. A pooled propensity derivative contributes zero because the arm residuals are centered. For V-only, $P(A=1\mid V)=q$ makes the outcome derivatives vanish within its fitted groups. Its pooled propensity derivative also vanishes.
 
@@ -81,7 +85,11 @@ The two restricted population scores in the calibrated design have the same naiv
 
 Each repetition uses a separate validation draw. The two fold-fitted models’ factual MSE and Brier losses are evaluated on that draw separately and averaged with fold-size weights. A near tie means each absolute loss difference is within its declared tolerance. Because U-only and V-only share propensity fits, the Brier tolerance always holds for that pair. The reported tie frequency is a property of this experiment, with a known omitted-feature structure and a fixed validation size. Coverage is reported for all draws and conditional on the near-tie draws, with Monte Carlo differences paired within each subset. [Paired refit results](../validation/refit_summary.csv)
 
-## Using the result
+![Coverage after refitting, conditional on the declared validation-loss tolerances.](../validation/refit.png)
+
+<sub>Coverage as a function of estimation sample size, restricted to near-tied pairs.</sub>
+
+## Reporting near-tied validation losses
 
 In the separate weak-overlap reporting example, the first replicate passing the loss rule gives MSE **1.0061** and **1.0085**, with identical Brier loss. The fitted ATE and ordinary Wald interval are **0.954 [0.891, 1.016]** under U-only and **1.141 [1.079, 1.203]** under V-only. In an observational report, show such candidate-to-candidate changes alongside overlap, the common estimand and the validation protocol. The known effect and exact bias and variance components in this example are available because the experiment generated the data. [Reporting example](../validation/reporting_example.csv)
 

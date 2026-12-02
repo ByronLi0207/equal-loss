@@ -18,7 +18,7 @@ try {
   });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('R analysis failed');
-  for (const figure of ['equal-loss.png', 'rate-grid.png', 'refit.png']) {
+  for (const figure of ['equal-loss.png', 'cover.png', 'rate-grid.png', 'refit.png']) {
     const header = readFileSync(join(figures, figure)).subarray(0, 8);
     if (!header.equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error(`Invalid figure: ${figure}`);
   }
