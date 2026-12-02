@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: Please cite this software using the metadata below.
+title: 'Equal Loss: AIPW coverage under equal predictive loss'
+authors:
+  - name: ByronLi0207
+version: 0.1.0
+type: software
+license: MIT
+keywords:
+  - causal inference
+  - doubly robust estimation
+  - average treatment effect
+  - cross-fitting
+  - simulation

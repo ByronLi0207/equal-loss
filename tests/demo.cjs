@@ -1,0 +1,47 @@
+const assert = require('node:assert/strict');
+const { summarize, plotPoints, pairedFromCounts } = require('../docs/lab.js');
+
+const slice = { overlap: 'good', rate: 'fixed', n: 4000 };
+const shared = { ...slice, replicates: 10, truth: 1, nominal_coverage: 0.95, mse: 1.1225,
+  brier: 0.1642, centered_coverage: 0.9, normal_coverage: 0.95, score_sd: 2.4,
+  empirical_sd: 0.039, mean_se: 0.038, mean_width: 0.149, coverage_mcse: 0.1 };
+const data = {
+  coverage: [
+    { ...shared, alignment: 'reinforcing', bias: 0.2, standardized_bias: 5.27, cover_count: 1, coverage: 0.1 },
+    { ...shared, alignment: 'cancelling', bias: 0, standardized_bias: 0, cover_count: 9, coverage: 0.9 },
+    { ...shared, n: 250, alignment: 'reinforcing', coverage: 0.7 },
+    { ...shared, n: 250, alignment: 'cancelling', coverage: 0.95 },
+    { ...shared, overlap: 'weak', alignment: 'reinforcing', coverage: 0.2 },
+  ],
+  strata: [
+    { ...slice, alignment: 'reinforcing', stratum: 'A', bias: 0.12 },
+    { ...slice, alignment: 'reinforcing', stratum: 'B', bias: 0.08 },
+    { ...slice, alignment: 'cancelling', stratum: 'A', bias: 0.1 },
+    { ...slice, alignment: 'cancelling', stratum: 'B', bias: -0.1 },
+  ],
+  paired: [{ ...slice, baseline: 'cancelling', comparison: 'reinforcing', replicates: 10,
+    both_covered: 1, baseline_only: 8, comparison_only: 0, neither_covered: 1,
+    coverage_diff: 0.8, paired_mcse: Math.sqrt(1.6 / 90) }],
+};
+
+const state = { ...slice, comparison: 'reinforcing', alignment: 'reinforcing', metric: 'coverage' };
+const view = summarize(data, state);
+assert.equal(view.baseline.coverage, 0.9);
+assert.equal(view.comparison.coverage, 0.1);
+assert.equal(view.biasTotal, 0.2);
+assert.deepEqual(view.strata.map(row => row.stratum), ['A', 'B']);
+assert.equal(view.barMaximum, 0.12);
+assert.equal(view.paired.coverage_diff, 0.8);
+assert.equal(summarize(data, { ...state, alignment: 'cancelling' }).biasTotal, 0);
+assert.throws(() => summarize(data, { ...state, n: 42 }), /incomplete slice/i);
+assert.deepEqual(plotPoints(data, state, 'reinforcing'), [{ n: 250, value: 0.7 }, { n: 4000, value: 0.1 }]);
+assert.deepEqual(plotPoints(data, { ...state, metric: 'centered_coverage' }, 'reinforcing'),
+  [{ n: 250, value: 0.9 }, { n: 4000, value: 0.9 }]);
+assert.throws(() => plotPoints(data, { ...state, metric: 'wrong' }, 'reinforcing'), /unknown/i);
+const paired = pairedFromCounts(data.paired[0]);
+assert.equal(paired.difference, 0.8);
+assert.ok(Math.abs(paired.mcse - Math.sqrt(1.6 / 90)) < 1e-15);
+assert.deepEqual(pairedFromCounts({ baseline_only: 0, comparison_only: 0, replicates: 10 }),
+  { difference: 0, mcse: 0 });
+assert.throws(() => pairedFromCounts({ baseline_only: 1, comparison_only: 1, replicates: 1 }), /paired/i);
+console.log('Demo model checks passed (fixed selection, signed sum, rate filter, chart metrics and paired MCSE).');

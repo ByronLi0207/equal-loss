@@ -1,0 +1,282 @@
+'use strict';
+
+(function startDemo() {
+  const element = id => document.getElementById(id);
+  const data = globalThis.EQUAL_LOSS_DATA;
+  const lab = globalThis.EqualLossLab;
+  if (!data || !lab) {
+    element('data-error').hidden = false;
+    element('data-error').textContent = 'Study results could not load. Run make all and reopen this page.';
+    return;
+  }
+
+  const integers = new Intl.NumberFormat('en-US');
+  const formats = {
+    percent: number => Number.isFinite(number) ? `${(100 * number).toFixed(2)}%` : '—',
+    points: number => Number.isFinite(number) ? `${(100 * number).toFixed(2)} pp` : '—',
+    four: number => Number.isFinite(number) ? number.toFixed(4) : '—',
+    fixed: number => Number.isFinite(number) ? number.toFixed(3) : '—',
+    signed: number => {
+      if (!Number.isFinite(number)) return '—';
+      if (Math.abs(number) < 0.0005) return '0.000';
+      return `${number < 0 ? '−' : '+'}${Math.abs(number).toFixed(3)}`;
+    },
+  };
+  const labels = { cancelling: 'Cancelling', partial: 'Partial cancellation', reinforcing: 'Reinforcing' };
+  const metrics = {
+    coverage: 'Simulated Wald coverage',
+    normal_coverage: 'Normal approximation',
+    centered_coverage: 'Oracle-recentered coverage',
+  };
+  const state = { overlap: 'good', rate: 'fixed', alignment: 'reinforcing', comparison: 'reinforcing', n: 4000, metric: 'coverage' };
+
+  function write(id, value) {
+    element(id).textContent = value;
+  }
+
+  function create(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function fixedHero() {
+    const view = lab.summarize(data, state);
+    write('hero-n', integers.format(state.n));
+    write('hero-nominal', `${100 * view.baseline.nominal_coverage}%`);
+    write('hero-result', `${formats.percent(view.baseline.coverage)} versus ${formats.percent(view.comparison.coverage)}`);
+    write('hero-truth', formats.fixed(view.baseline.truth));
+    write('hero-mse', formats.four(view.baseline.mse));
+    write('hero-brier', formats.four(view.baseline.brier));
+  }
+
+  function drawChart(view) {
+    const baseline = lab.plotPoints(data, state, 'cancelling');
+    const comparison = lab.plotPoints(data, state, state.comparison);
+    const left = 57, right = 768, top = 16, bottom = 225;
+    const logMin = Math.log2(baseline[0].n);
+    const logSpan = Math.log2(baseline.at(-1).n) - logMin || 1;
+    const x = n => left + (right - left) * (Math.log2(n) - logMin) / logSpan;
+    const y = value => bottom - (bottom - top) * value;
+    const selected = x(state.n);
+    const nominalY = y(view.baseline.nominal_coverage);
+    const grid = [0, 0.25, 0.5, 0.75, 1].map(tick => (
+      `<path d="M${left},${y(tick)}H${right}" stroke="var(--line)"/>` +
+      `<text x="${left - 11}" y="${y(tick) + 4.5}" text-anchor="end">${100 * tick}%</text>`
+    )).join('');
+    const ticks = baseline.map(({ n }) => (
+      `<text x="${x(n)}" y="253" text-anchor="middle" class="${n === state.n ? 'is-selected' : ''}">${integers.format(n)}</text>`
+    )).join('');
+
+    function series(points, color, alignment, diamond) {
+      const lines = points.map(point => `${x(point.n)},${y(point.value)}`).join(' ');
+      const dots = points.map(({ n, value }) => {
+        const size = n === state.n ? 7 : 4.3;
+        const cx = x(n), cy = y(value);
+        const tooltip = `<title>${labels[alignment]} at ${integers.format(n)} observations: ${formats.percent(value)}</title>`;
+        if (diamond) {
+          return `<path d="M${cx},${cy - size} l${size},${size} l${-size},${size} l${-size},${-size} Z">${tooltip}</path>`;
+        }
+        return `<circle cx="${cx}" cy="${cy}" r="${size}">${tooltip}</circle>`;
+      }).join('');
+      return `<polyline points="${lines}" fill="none" stroke="${color}" stroke-width="3.2" stroke-linejoin="round"/>` +
+        `<g fill="${color}" stroke="var(--panel)" stroke-width="1.6">${dots}</g>`;
+    }
+
+    element('plot-drawing').innerHTML = grid +
+      `<path d="M${left},${nominalY}H${right}" stroke="var(--muted)" stroke-dasharray="4 5"/>` +
+      `<rect x="${selected - 11}" y="${top - 5}" width="22" height="${bottom - top + 10}" rx="4" fill="var(--text)" opacity=".075"/>` +
+      series(baseline, 'var(--green)', 'cancelling', false) +
+      series(comparison, 'var(--orange)', state.comparison, true) + ticks;
+
+    write('plot-desc', `${metrics[state.metric]} for cancelling and ${labels[state.comparison].toLowerCase()} errors by sample size. ` +
+      `At ${integers.format(state.n)} observations the two values are ${formats.percent(view.baseline[state.metric])} and ` +
+      `${formats.percent(view.comparison[state.metric])}.`);
+    write('coverage-subtitle', `${metrics[state.metric]} · ${integers.format(view.paired.replicates)} paired repeats per size`);
+    write('comparison-key', labels[state.comparison]);
+    const baselineReadout = create('strong', formats.percent(view.baseline[state.metric]), 'baseline');
+    const comparisonReadout = create('strong', formats.percent(view.comparison[state.metric]), 'comparison');
+    element('coverage-readout').replaceChildren(
+      baselineReadout, ' cancelling', '  /  ', comparisonReadout, ` ${labels[state.comparison].toLowerCase()}`,
+    );
+    write('pair-readout', `Simulated Wald gap (cancelling − comparison) ${formats.points(view.paired.coverage_diff)} ` +
+      `± ${formats.points(view.paired.paired_mcse)} Monte Carlo SE.`);
+  }
+
+  function showBias(view) {
+    const baselineActive = state.alignment === 'cancelling';
+    const tone = baselineActive ? 'baseline-tone' : 'comparison-tone';
+    const fill = baselineActive ? 'var(--green)' : 'var(--orange)';
+    const rows = view.strata.map(({ stratum, bias }) => {
+      const row = create('li', undefined, 'stratum');
+      const track = create('span', undefined, 'track');
+      const bar = create('span', undefined, 'bar');
+      const width = view.barMaximum > 0 ? 48 * Math.abs(bias) / view.barMaximum : 0;
+      track.setAttribute('aria-hidden', 'true');
+      bar.style.left = `${bias < 0 ? 50 - width : 50}%`;
+      bar.style.width = `${width}%`;
+      bar.style.background = fill;
+      track.append(bar);
+      row.append(create('span', stratum), track, create('strong', formats.signed(bias), tone));
+      return row;
+    });
+    element('strata').replaceChildren(...rows);
+    element('bias-total').className = tone;
+    write('bias-total', formats.signed(view.biasTotal));
+    const explanations = {
+      cancelling: 'Positive and negative contributions offset in expectation.',
+      reinforcing: 'The contributions add in the same direction. Narrower intervals can still miss the true effect.',
+      partial: 'Some contributions offset, leaving a residual bias.',
+    };
+    write('bias-explanation', `${explanations[state.alignment]} Sharp absolute bias bound ${formats.fixed(view.active.envelope)}.`);
+    write('comparison-alignment', labels[state.comparison]);
+    element('baseline-alignment').setAttribute('aria-pressed', baselineActive);
+    element('comparison-alignment').setAttribute('aria-pressed', !baselineActive);
+  }
+
+  function resultRow(label, left, right) {
+    const row = create('tr');
+    const header = create('th', label);
+    header.scope = 'row';
+    row.append(header, create('td', left), create('td', right));
+    return row;
+  }
+
+  const precisionFields = [
+    ['Prediction MSE', 'mse', formats.four],
+    ['Propensity Brier score', 'brier', formats.four],
+    ['Exact AIPW bias', 'bias', formats.signed],
+    ['Standardized bias (B / exact SE)', 'standardized_bias', formats.signed],
+    ['Empirical estimator SD', 'empirical_sd', formats.four],
+    ['Average estimated SE', 'mean_se', formats.four],
+    ['Average interval width', 'mean_width', formats.four],
+    ['Simulated Wald coverage', 'coverage', formats.percent],
+    ['Marginal coverage Monte Carlo SE', 'coverage_mcse', formats.points],
+    ['Normal-approximation coverage', 'normal_coverage', formats.percent],
+    ['Oracle-recentered coverage', 'centered_coverage', formats.percent],
+  ];
+
+  function showPrecision(view) {
+    const design = ['overlap', 'rate'].map(id => element(id).selectedOptions[0].textContent);
+    write('precision-context', `${integers.format(state.n)} observations · ${design.join(' · ')}`);
+    write('precision-comparison', labels[state.comparison]);
+    const rows = precisionFields.map(([label, key, format]) => (
+      resultRow(label, format(view.baseline[key]), format(view.comparison[key]))
+    ));
+    element('precision-rows').replaceChildren(...rows);
+  }
+
+  function showFixed() {
+    const view = lab.summarize(data, state);
+    for (const button of element('samples').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', Number(button.dataset.n) === state.n);
+    }
+    drawChart(view);
+    showBias(view);
+    showPrecision(view);
+  }
+
+  function setOptions(select, values, initial) {
+    for (const number of values) {
+      const option = create('option', integers.format(number));
+      option.value = number;
+      select.append(option);
+    }
+    select.value = values.includes(initial) ? initial : values[0];
+  }
+
+  const refitFields = [
+    ['U-only Wald coverage', row => formats.percent(row.coverage_u)],
+    ['V-only Wald coverage', row => formats.percent(row.coverage_v)],
+    ['Correctly specified benchmark', row => formats.percent(row.coverage_correct)],
+    ['Coverage gap (U − V)', row => formats.points(row.coverage_diff)],
+    ['Paired gap Monte Carlo SE', row => formats.points(row.paired_mcse)],
+    ['U-only empirical SD / mean SE', row => `${formats.four(row.empirical_sd_u)} / ${formats.four(row.mean_se_u)}`],
+    ['V-only empirical SD / mean SE', row => `${formats.four(row.empirical_sd_v)} / ${formats.four(row.mean_se_v)}`],
+    ['U-only coverage with oracle first-order SE', row => formats.percent(row.coverage_if_u)],
+  ];
+
+  function showRefit() {
+    const selection = data.refit.filter(row => (
+      row.overlap === element('refit-overlap').value && row.n === Number(element('refit-n').value)
+    ));
+    const all = selection.find(row => row.subset === 'all');
+    const tie = selection.find(row => row.subset === 'tie');
+    if (!all || !tie) {
+      write('refit-ties', 'No refitted experiment is available for this setting.');
+      element('refit-rows').replaceChildren();
+      return;
+    }
+    const tied = `${integers.format(all.tie_count)} of ${integers.format(all.reps_total)}`;
+    write('refit-ties', `Near-tied scores in ${tied} replicates (${formats.percent(all.tie_rate)}). ` +
+      `Monte Carlo SE ${formats.points(all.tie_mcse)}.`);
+    const rows = refitFields.map(([label, value]) => resultRow(label, value(all), value(tie)));
+    element('refit-rows').replaceChildren(...rows);
+    const mseTolerance = all.mse_tolerance ?? all.mse_tol;
+    const brierTolerance = all.brier_tolerance ?? all.brier_tol;
+    if (Number.isFinite(mseTolerance) && Number.isFinite(brierTolerance)) {
+      write('refit-tolerance', `A near tie requires an absolute outcome MSE difference of at most ${mseTolerance} ` +
+        `and an absolute propensity Brier difference of at most ${brierTolerance} on an independent validation sample ` +
+        `of ${integers.format(all.validation_n)} observations.`);
+    }
+  }
+
+  function download(rows, filename) {
+    const headers = Object.keys(rows[0]);
+    const quote = text => `"${String(text ?? '').replaceAll('"', '""')}"`;
+    const csv = [headers.join(','), ...rows.map(row => headers.map(key => quote(row[key])).join(','))].join('\n');
+    const address = URL.createObjectURL(new Blob([`${csv}\n`], { type: 'text/csv' }));
+    const anchor = create('a');
+    anchor.href = address;
+    anchor.download = filename;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(address), 1000);
+  }
+
+  function bindDownload(id, rows, filename) {
+    const button = element(id);
+    button.disabled = !rows?.length;
+    if (!button.disabled) button.addEventListener('click', () => download(rows, filename));
+  }
+
+  try {
+    fixedHero();
+    const sizes = lab.plotPoints(data, state, 'cancelling').map(point => point.n);
+    for (const n of sizes) {
+      const button = create('button', integers.format(n));
+      button.type = 'button';
+      button.dataset.n = n;
+      button.addEventListener('click', () => { state.n = n; showFixed(); });
+      element('samples').append(button);
+    }
+    for (const id of ['overlap', 'rate', 'comparison', 'metric']) {
+      element(id).addEventListener('change', event => {
+        const value = event.target.value;
+        if (id === 'comparison' && state.alignment !== 'cancelling') state.alignment = value;
+        state[id] = value;
+        showFixed();
+      });
+    }
+    element('baseline-alignment').addEventListener('click', () => { state.alignment = 'cancelling'; showFixed(); });
+    element('comparison-alignment').addEventListener('click', () => { state.alignment = state.comparison; showFixed(); });
+    showFixed();
+
+    if (data.refit?.length) {
+      const refitSizes = [...new Set(data.refit.map(row => row.n))].sort((a, b) => a - b);
+      setOptions(element('refit-n'), refitSizes, state.n);
+      element('refit-overlap').addEventListener('change', showRefit);
+      element('refit-n').addEventListener('change', showRefit);
+      showRefit();
+    } else {
+      write('refit-ties', 'Refitted results are unavailable. Run make all to regenerate the complete study data.');
+    }
+    bindDownload('download-fixed', data.coverage, 'fixed_coverage.csv');
+    bindDownload('download-paired', data.paired, 'fixed_pairs.csv');
+    bindDownload('download-strata', data.strata, 'fixed_strata.csv');
+    bindDownload('download-refit', data.refit, 'refit_summary.csv');
+  } catch (error) {
+    element('data-error').hidden = false;
+    element('data-error').textContent = error.message;
+  }
+}());

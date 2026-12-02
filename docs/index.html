@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore how the same prediction loss can give different coverage for an average treatment effect.">
+  <title>Equal Loss · AIPW coverage laboratory</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="study-data.js"></script>
+  <script defer src="lab.js"></script>
+  <script defer src="demo.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#fixed">Skip to experiment</a>
+  <header class="shell nav-bar" id="top">
+    <a class="wordmark" href="#top">Equal Loss</a>
+    <nav aria-label="Study navigation">
+      <a href="#fixed">Fixed models</a>
+      <a href="#refit">Refitted models</a>
+      <a class="reproduce-link" href="#reproduce">Reproduce <span aria-hidden="true">↓</span></a>
+    </nav>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="study-title">
+      <div>
+        <p class="eyebrow">Average treatment effect · Synthetic experiment</p>
+        <h1 id="study-title">Same prediction loss.<br><em>Different causal coverage.</em></h1>
+        <p class="intro">We hold prediction loss fixed in every stratum and treatment arm and change only the signs of the outcome errors. At <strong id="hero-n">—</strong> observations, the nominal <strong id="hero-nominal">—</strong> AIPW intervals contain the true average treatment effect in <strong id="hero-result">—</strong> of simulations.</p>
+      </div>
+      <dl class="hero-stats" aria-label="Values shared by both models in the opening comparison">
+        <div><dt>True average treatment effect</dt><dd id="hero-truth">—</dd></div>
+        <div><dt>Outcome prediction MSE</dt><dd id="hero-mse">—</dd></div>
+        <div><dt>Propensity Brier score</dt><dd id="hero-brier">—</dd></div>
+      </dl>
+    </section>
+
+    <p class="error" id="data-error" role="alert" hidden></p>
+    <noscript><p class="error">Enable JavaScript to explore the simulation. See the reproduction command and data description below.</p></noscript>
+
+    <section id="fixed" aria-label="Fixed nuisance model experiment">
+      <div class="scenario-controls" aria-label="Scenario controls">
+        <label>Overlap<select id="overlap"><option value="good">Better overlap</option><option value="weak">Weaker overlap</option></select></label>
+        <label>Error-product rate<select id="rate"><option value="fixed">Fixed errors</option><option value="faster">Faster than n⁻¹ᐟ²</option><option value="critical">At n⁻¹ᐟ²</option><option value="slower">Slower than n⁻¹ᐟ²</option></select></label>
+        <label>Compare cancellation with<select id="comparison"><option value="reinforcing">Reinforcing errors</option><option value="partial">Partial cancellation</option></select></label>
+        <label>Coverage calculation<select id="metric"><option value="coverage">Wald simulation</option><option value="normal_coverage">Normal approximation</option><option value="centered_coverage">Oracle recentering</option></select></label>
+      </div>
+      <div class="panels">
+        <section class="panel coverage-panel" aria-labelledby="coverage-title">
+          <div class="panel-heading">
+            <div><h2 id="coverage-title">AIPW interval coverage</h2><p class="subtle" id="coverage-subtitle"></p></div>
+            <div class="legend" aria-hidden="true"><span><i class="baseline-key"></i>Cancelling</span><span><i class="comparison-key"></i><span id="comparison-key">Reinforcing</span></span><span><i class="nominal-key"></i>Nominal</span></div>
+          </div>
+          <svg id="coverage-plot" class="coverage-plot" viewBox="0 0 800 272" role="img" aria-labelledby="plot-title plot-desc">
+            <title id="plot-title">Coverage across sample sizes</title>
+            <desc id="plot-desc"></desc>
+            <g id="plot-drawing" aria-hidden="true"></g>
+          </svg>
+          <div class="samples" id="samples" role="group" aria-label="Sample size selection"><span class="input-label">Sample size</span></div>
+          <div class="chart-readout" aria-live="polite">
+            <p id="coverage-readout"></p>
+            <p id="pair-readout" class="subtle"></p>
+          </div>
+        </section>
+
+        <section class="panel bias-panel" aria-labelledby="bias-title">
+          <h2 id="bias-title">Where the bias comes from</h2>
+          <p class="subtle">Exact signed contributions by stratum</p>
+          <div class="alignment-pick" role="group" aria-label="Bias alignment to inspect">
+            <button type="button" id="baseline-alignment" aria-pressed="false">Cancelling</button>
+            <button type="button" id="comparison-alignment" aria-pressed="true">Reinforcing</button>
+          </div>
+          <div class="strata-heading" aria-hidden="true"><span>Stratum</span><span>← Negative | Positive →</span><span>Contribution</span></div>
+          <ul id="strata" class="strata" aria-label="Stratum bias contributions"></ul>
+          <div class="bias-total" aria-live="polite"><span>Total AIPW bias</span><strong id="bias-total">—</strong></div>
+          <p id="bias-explanation" class="subtle"></p>
+        </section>
+      </div>
+      <p class="design-note">The exact bias uses known treatment probabilities and outcome means. <a href="#precision">Compare bias with interval width</a> or <a href="#refit">see what changes when models are refitted</a>.</p>
+    </section>
+
+    <section class="analysis detail-section" id="precision" aria-labelledby="precision-title">
+      <div class="section-heading">
+        <div><h2 id="precision-title">Is it the bias or the interval width?</h2><p class="subtle" id="precision-context"></p></div>
+        <button type="button" class="text-button" id="download-fixed">Download fixed-model results</button>
+      </div>
+      <div class="detail-layout">
+        <table class="results-table" aria-describedby="precision-description">
+          <thead><tr><th scope="col">Measure</th><th scope="col">Cancelling</th><th scope="col" id="precision-comparison">Reinforcing</th></tr></thead>
+          <tbody id="precision-rows"></tbody>
+        </table>
+        <div id="precision-description" class="detail-notes">
+          <p><strong>Bias relative to precision.</strong> The standardized bias divides the exact bias by the standard deviation of a sample mean under the fixed score distribution. Empirical SD and average estimated SE show how that scale compares with the simulated sampling dispersion and interval calculation.</p>
+          <p><strong>Recentring check.</strong> Subtracting the exact bias from the original intervals leaves their widths unchanged. This check uses known truth from the simulation.</p>
+          <p><strong>Monte Carlo uncertainty.</strong> The paired MCSE measures simulation uncertainty in the coverage difference. The two methods see the same simulated samples.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="detail-section" id="refit" aria-labelledby="refit-title">
+      <div class="section-heading">
+        <div><h2 id="refit-title">What happens when we refit?</h2><p class="subtle">Cross-fitted arm models and an independent prediction validation sample</p></div>
+        <button type="button" class="text-button" id="download-refit">Download refitted results</button>
+      </div>
+      <div class="detail-layout">
+        <div>
+          <div class="refit-controls" aria-label="Refitted scenario controls">
+            <label>Overlap<select id="refit-overlap"><option value="good">Better overlap</option><option value="weak">Weaker overlap</option></select></label>
+            <label>Sample size<select id="refit-n"></select></label>
+          </div>
+          <p id="refit-ties" class="tie-result" aria-live="polite"></p>
+          <table class="results-table" aria-describedby="refit-description">
+            <thead><tr><th scope="col">Measure</th><th scope="col">All replicates</th><th scope="col">Near ties</th></tr></thead>
+            <tbody id="refit-rows"></tbody>
+          </table>
+        </div>
+        <div id="refit-description" class="detail-notes">
+          <p><strong>How the candidates differ.</strong> Each arm-specific outcome regression uses either the treatment predictor U or the outcome-only predictor V. Both candidates fit a constant propensity. The correctly specified benchmark fits both covariates.</p>
+          <p><strong>Where precision changes.</strong> Compare the empirical standard deviation (SD) with the average reported standard error (SE). The oracle first-order SE for the U-only model accounts for uncertainty from refitting its nuisance functions.</p>
+          <p><strong>What to report.</strong> In an applied study, show the estimated effect and interval for each outcome model, along with the holdout scores and overlap diagnostics. A near tie in those scores leaves bias and coverage unresolved. The near-tie frequency here applies to this simulation design.</p>
+          <p id="refit-tolerance"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="detail-section reproduce" id="reproduce" aria-labelledby="reproduce-title">
+      <div><h2 id="reproduce-title">Reproduce the study</h2><p>From the repository root, run the build with the versions in the runtime lock. The analysis generates the synthetic inputs, validation tables, figures and this page’s data.</p></div>
+      <pre><code>make all</code></pre>
+      <div class="downloads" aria-label="Download current evidence"><button type="button" class="text-button" id="download-paired">Download paired coverage results</button><button type="button" class="text-button" id="download-strata">Download stratum contributions</button><a href="study-data.js" download>Download embedded data</a></div>
+    </section>
+  </main>
+  <footer class="shell footer"><span>Equal Loss · <span class="signature">ByronLi0207</span></span><a href="#top">Back to top ↑</a></footer>
+</body>
+</html>

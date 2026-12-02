@@ -1,0 +1,5 @@
+"overlap","v_scale","shift","u_coefficient","v_coefficient","propensity_min","propensity_max","treatment_effect","mse_tolerance","brier_tolerance","nominal_coverage","validation_n","noise_sd","propensity_pseudocount_per_arm","folds","replications","seed"
+"good",1,0.2,0.1,0.0916515138991168,0.3,0.7,1,0.005,0.005,0.95,2000,1,0.5,2,6000,20261203
+"weak",1,0.42,0.1,0.0542586398650022,0.08,0.92,1,0.005,0.005,0.95,2000,1,0.5,2,6000,20261203
+"good",1.5,0.2,0.1,0.137477270848675,0.3,0.7,1,0.005,0.005,0.95,2000,1,0.5,2,6000,20261203
+"weak",1.5,0.42,0.1,0.0813879597975032,0.08,0.92,1,0.005,0.005,0.95,2000,1,0.5,2,6000,20261203

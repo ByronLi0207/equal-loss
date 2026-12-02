@@ -1,0 +1,36 @@
+if (!exists("shared_sign_limit", mode = "function")) source("R/diagnostics.R")
+
+fixture <- data.frame(
+  stratum = c("Low", "High"), w = c(.5, .5), e = c(.25, .75),
+  q = c(.5, .5), m0 = c(0, 2), m1 = c(1, 3),
+  d0 = c(.2, .2), d1 = c(.2, .2)
+)
+result <- shared_sign_limit(fixture, n = 100)
+stopifnot(isTRUE(all.equal(result$max_abs_bias, .2)),
+          isTRUE(all.equal(result$second_moment, 4.16)),
+          isTRUE(all.equal(result$variance_at_limit, 4.12)),
+          isTRUE(all.equal(result$max_standardized_bias, 2 / sqrt(4.12))),
+          identical(result$aligned_sign, c(1, -1)))
+stopifnot(isTRUE(all.equal(coverage_reference(0, 2, 100), .95)),
+          isTRUE(all.equal(coverage_reference(-.2, 2, 100), coverage_reference(.2, 2, 100))),
+          coverage_reference(.2, 2, 100) < .95,
+          coverage_reference(1, 2, 1e5) < 1e-8)
+rejects <- function(expr) inherits(try(force(expr), silent = TRUE), "try-error")
+stopifnot(rejects(coverage_reference(0, 0, 100)),
+          rejects(coverage_reference(Inf, 2, 100)),
+          rejects(coverage_reference(0, 2, 0)),
+          rejects(coverage_reference(0, 2, 100, 1)),
+          rejects(coverage_reference(rep(0, 2), rep(2, 3), 100)))
+invalid <- fixture
+invalid$m1[2] <- 4
+stopifnot(rejects(shared_sign_limit(invalid, 100)))
+invalid <- fixture
+invalid$q[1] <- 0
+stopifnot(rejects(shared_sign_limit(invalid, 100)))
+invalid <- fixture
+invalid$d0[1] <- .3
+stopifnot(rejects(shared_sign_limit(invalid, 100)))
+null <- fixture
+null$q <- null$e
+stopifnot(shared_sign_limit(null, 100)$max_standardized_bias == 0)
+cat("Sharp shared-sign limit and normal coverage reference checks passed.\n")

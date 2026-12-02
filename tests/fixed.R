@@ -1,0 +1,102 @@
+# Run from the project root in a clean R session.
+source("R/fixed.R")
+
+near <- function(x, y, tol = 1e-11) {
+  stopifnot(isTRUE(all.equal(x, y, tolerance = tol, check.attributes = FALSE)))
+}
+
+error_mentions <- function(expr, expected) {
+  error <- tryCatch({ force(expr); NULL }, error = identity)
+  stopifnot(inherits(error, "error"), grepl(expected, conditionMessage(error), fixed = TRUE))
+}
+
+near(aipw_score(c(3, 0), c(1, 0), c(.5, .5), c(1, 1), c(2, 2)), c(3, 3))
+near(aipw_score(2, TRUE, .8, 1, 3), .75)
+error_mentions(aipw_score(c(3, 0), 1, .5, 1, 2), "same length")
+error_mentions(aipw_score(3, 2, .5, 1, 2), "binary")
+error_mentions(aipw_score(3, 1, 1, 1, 2), "strictly between")
+error_mentions(aipw_score(Inf, 1, .5, 1, 2), "finite")
+error_mentions(aipw_score(numeric(0), integer(0), numeric(0), numeric(0), numeric(0)), "non-empty")
+near(aipw_stratum_bias(1, .25, .5, 1, -.5), .25)
+near(aipw_stratum_bias(1, .5, .5, 2, -2), 0)
+error_mentions(aipw_stratum_bias(.8, .25, .5, 1, -.5), "sum to one")
+error_mentions(aipw_stratum_bias(1, 1.01, .5, 1, -.5), "between zero and one")
+
+cancelling <- fixed_design()
+midway <- fixed_design(alignment = "partial")
+reinforcing <- fixed_design(alignment = "reinforcing")
+near(cancelling$e, c(.12, .30, .70, .88))
+near(cancelling$q, c(.20, .38, .62, .80))
+near(abs(cancelling$d0), abs(reinforcing$d0))
+near(abs(cancelling$d1), abs(reinforcing$d1))
+stopifnot(min(fixed_design(overlap = "weak")$e) < min(cancelling$e))
+error_mentions(fixed_design(249), "at least 250")
+error_mentions(fixed_design(250.5), "integer")
+error_mentions(fixed_design(overlap = "unknown"), "arg")
+for (rate in c("faster", "critical", "slower")) {
+  expected <- c(faster = .75, critical = .5, slower = .25)[[rate]]
+  small <- fixed_design(250, rate = rate)
+  large <- fixed_design(1000, rate = rate)
+  product <- function(design) max(abs(design$q - design$e)) * max(abs(design$d0))
+  near(product(large) / product(small), 4^-expected)
+}
+
+m0 <- fixed_moments(cancelling)
+m1 <- fixed_moments(midway)
+m2 <- fixed_moments(reinforcing)
+near(m0$truth, 1)
+near(m0$bias, 0)
+stopifnot(m1$bias > m0$bias, m1$bias < m2$bias, nrow(m2$atoms) == 16L)
+near(m2$envelope, m2$bias)
+near(m2$atoms$weight |> sum(), 1)
+near(m0$mse, 1.1225)
+near(m0$mse, m2$mse)
+near(m0$brier, .1642)
+near(m0$brier, m2$brier)
+near(m0$variance - m2$variance, m2$bias^2)
+near(m2$variance, m2$conditional_variance)
+near(sum(m2$atoms$weight * m2$atoms$score) - m2$truth, m2$bias)
+
+propensity_oracle <- reinforcing
+propensity_oracle$q <- propensity_oracle$e
+near(fixed_moments(propensity_oracle)$bias, 0)
+outcome_oracle <- reinforcing
+outcome_oracle$d0 <- outcome_oracle$d1 <- 0
+near(fixed_moments(outcome_oracle)$bias, 0)
+bad_masses <- cancelling
+bad_masses$w <- rep(.5, nrow(bad_masses))
+error_mentions(fixed_moments(bad_masses), "sum to one")
+error_mentions(fixed_moments(cancelling[-3]), "required columns")
+
+# All arm-specific sign choices yield attainable extrema; the analytic sum
+# uses only the pointwise magnitudes and the strata and treatment masses.
+independent_signs <- expand.grid(rep(list(c(-1, 1)), 2L * nrow(cancelling)))
+biases <- apply(independent_signs, 1L, function(signs) {
+  design <- cancelling
+  design$d0 <- design$d0 * signs[1:4]
+  design$d1 <- design$d1 * signs[5:8]
+  fitted <- fixed_moments(design)
+  sum(fitted$atoms$weight * fitted$atoms$score) - fitted$truth
+})
+near(range(biases), c(-m2$envelope, m2$envelope))
+
+if (file.exists("analysis/fixed_study.R")) {
+  source("analysis/fixed_study.R")
+  out_dir <- tempfile("fixed-study-")
+  study <- run_fixed_study(out_dir, replicates = 20L, seed = 45L, sample_sizes = c(250L, 500L))
+  stopifnot(file.exists(file.path(out_dir, "fixed_coverage.csv")),
+            nrow(study$coverage) == 2L * 4L * 2L * 3L,
+            nrow(study$strata) == 4L * nrow(study$coverage),
+            nrow(study$pairs) == 2L * 4L * 2L * 2L,
+            all(study$coverage$coverage >= 0 & study$coverage$coverage <= 1),
+            all(study$coverage$mean_width > 0),
+            all(study$checks$passed))
+  with(study$pairs, {
+    near(both_covered + baseline_only + comparison_only + neither_covered, replicates)
+    near(coverage_diff, (baseline_only - comparison_only) / replicates)
+    contrast_variance <- (baseline_only + comparison_only - replicates * coverage_diff^2) / (replicates - 1)
+    near(paired_mcse, sqrt(contrast_variance / replicates))
+  })
+  unlink(out_dir, recursive = TRUE)
+}
+cat("Fixed-design numerical and input checks passed.\n")
