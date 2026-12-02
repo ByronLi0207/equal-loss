@@ -58,12 +58,11 @@ make_figures <- function(validation, figures) {
   title <- c(sprintf("Coverage was %s with cancelling errors", coverage_percent(focal$coverage[1L])),
              sprintf("and %s with reinforcing errors.", coverage_percent(focal$coverage[3L])))
   outcome_risk <- sprintf("Expected factual outcome MSE was %.4f for each pattern.", focal$mse[1L])
-  subtitle <- c(outcome_risk,
-                sprintf("Better overlap, %s paired runs per size, nominal %.0f%% AIPW intervals.",
-                        figure_count(focal$replicates[1L]), 100 * nominal))
+  subtitle <- c(sprintf("Better overlap, %s paired runs per size, nominal %.0f%% AIPW intervals.",
+                        figure_count(focal$replicates[1L]), 100 * nominal), outcome_risk)
   note <- sprintf("The paired gap at %s observations was %.2f percentage points (Monte Carlo SE %.2f points).",
                   figure_count(focus_n), 100 * focus_pair$coverage_diff, 100 * focus_pair$paired_mcse)
-  fixed_sources <- "validation/fixed_coverage.csv and validation/fixed_pairs.csv."
+  fixed_sources <- "fixed_coverage.csv and fixed_pairs.csv (in validation/)."
 
   with_figure(file.path(figures, "equal-loss.png"), 940, title, subtitle, note, fixed_sources, function() {
     plot <- series_plot(sizes, nominal, 0.124, 0.895, 0.256, 0.668)
@@ -79,11 +78,10 @@ make_figures <- function(validation, figures) {
                   paste(pattern_labels[i], coverage_percent(focal$coverage[i])), 0.98, colors[i])
     }
     figure_text(0.51, 0.186, sample_axis, 0.99, figure_dek, adj = c(0.5, 0.5))
-  })
+  }, footer_size = 1.12)
 
-  cover_subtitle <- c(outcome_risk,
-                      sprintf("Better overlap. %s paired AIPW runs, %s observations each.",
-                              figure_count(focal$replicates[1L]), figure_count(focus_n)))
+  cover_subtitle <- c(sprintf("Better overlap. %s paired AIPW runs, %s observations each.",
+                              figure_count(focal$replicates[1L]), figure_count(focus_n)), outcome_risk)
   cover_note <- sprintf("Paired gap %.2f percentage points. Monte Carlo SE %.2f points.",
                         100 * focus_pair$coverage_diff, 100 * focus_pair$paired_mcse)
   with_figure(file.path(figures, "cover.png"), 1200, title, cover_subtitle, cover_note, fixed_sources, function() {
@@ -99,15 +97,15 @@ make_figures <- function(validation, figures) {
     figure_text(x(nominal), 0.687, sprintf("Nominal %.0f%%", 100 * nominal),
                 1.20, figure_dek, adj = c(0.5, 0.5))
     for (i in c(1L, 3L)) {
-      center <- if (i == 1L) 0.546 else 0.399
+      center <- if (i == 1L) 0.530 else 0.383
       end <- x(focal$coverage[i])
       fill <- if (i == 1L) figure_light else figure_blue
-      graphics::rect(x(0), center - 0.066, end, center + 0.066, col = fill, border = NA)
+      graphics::rect(x(0), center - 0.068, end, center + 0.068, col = fill, border = NA)
       figure_text(x(0) - 0.014, center, pattern_labels[i], 1.43, adj = c(1, 0.5))
       figure_text(end + 0.016, center, coverage_percent(focal$coverage[i]), 1.47, font = 2)
     }
     graphics::segments(x(nominal), chart_bottom, x(nominal), chart_top, col = figure_dek, lty = 2, lwd = 1.05)
-  }, title_size = 2.55, subtitle_size = 1.58, footer_size = 1.35)
+  }, title_size = 2.55, subtitle_size = 1.58, footer_size = 1.58)
 
   slow_end <- subset(fixed, n == max(sizes) & rate == "slower" & alignment == "reinforcing")
   slower_values <- slow_end$coverage[match(c("good", "weak"), slow_end$overlap)]
@@ -127,23 +125,23 @@ make_figures <- function(validation, figures) {
     for (j in seq_along(bottoms)) {
       overlap <- c("good", "weak")[j]
       bottom <- bottoms[j]
-      figure_text(0.07, bottom + panel_height + 0.059, c("Better overlap", "Weaker overlap")[j], 1.0, font = 2)
+      figure_text(0.07, bottom + panel_height + 0.059, c("Better overlap", "Weaker overlap")[j], 1.11, font = 2)
       for (k in seq_along(rates)) {
         left <- lefts[k]
         right <- left + 0.144
-        figure_text(left, bottom + panel_height + 0.025, rate_labels[k], 0.76, font = 2)
+        figure_text(left, bottom + panel_height + 0.025, rate_labels[k], 0.88, font = 2)
         plot <- series_plot(sizes, nominal, left, right, bottom, bottom + panel_height,
-                            sizes[c(1L, 3L, length(sizes))], c(0, 0.5, 1), 0.63)
+                            sizes[c(1L, 3L, length(sizes))], c(0, 0.5, 1), 0.72)
         ends <- numeric(length(patterns))
         for (i in seq_along(patterns)) {
           rows <- fixed[fixed$overlap == overlap & fixed$rate == rates[k] & fixed$alignment == patterns[i], ]
           coverage_series(plot, rows$n, rows$coverage, colors[i], i, width = 1.65, point_size = 0.38)
           ends[i] <- rows$coverage[rows$n == max(sizes)]
         }
-        if (k == length(rates)) label_series_ends(plot, max(sizes), ends, pattern_labels, colors, 0.012, 0.62)
+        if (k == length(rates)) label_series_ends(plot, max(sizes), ends, pattern_labels, colors, 0.012, 0.73)
       }
     }
-    figure_text(0.49, 0.148, sample_axis, 0.9, figure_dek, adj = c(0.5, 0.5))
+    figure_text(0.49, 0.148, sample_axis, 0.96, figure_dek, adj = c(0.5, 0.5))
   })
 
   refit_focus <- subset(refit, overlap == "good" & n == focus_n & subset == "tie")

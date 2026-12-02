@@ -97,9 +97,11 @@ function inspectPage() {
   );
   const scenarioControlsVisible = ['sample-size', 'overlap', 'rate'].every(isVisible);
   const compactCurves = ['comparison', 'metric'].every(id => !isVisible(id));
+  const initialPlotSettings = byId('plot-options').querySelector('summary').innerText;
   byId('plot-options')?.querySelector('summary').click();
   const curveControlsOpen = ['comparison', 'metric'].every(isVisible);
-  const introduction = [...document.querySelectorAll('main > p:not(.byline)')].slice(0, 2).map(p => p.textContent).join(' ');
+  const lead = [...document.querySelectorAll('main > p:not(.byline):not([hidden])')];
+  const introduction = lead.map(p => p.textContent).join(' ');
   const figureCaption = document.querySelector('#fixed figcaption').textContent;
   const xAxisLabel = text('x-axis-label');
   const plotDescription = text('plot-desc');
@@ -124,6 +126,10 @@ function inspectPage() {
     select('metric', metric);
     charts[metric] = text('pair-readout');
   }
+  select('comparison', 'partial');
+  const partialContrast = text('pair-readout');
+  const partialPlotSettings = byId('plot-options').querySelector('summary').innerText;
+  select('comparison', 'reinforcing');
   const headline = text('hero-result');
   const coverageReadout = text('coverage-readout');
   const dynamicReadoutClass = byId('coverage-readout').className;
@@ -230,7 +236,8 @@ function inspectPage() {
   byId('plot-options').open = false;
   return {
     charts, headline, coverageReadout, refit, feasibleRefit, sparseRefit, nearTieCells, missingTieRows, independentRefit,
-    introduction, figureCaption, xAxisLabel, plotDescription, scenarioControlsVisible, compactCurves, curveControlsOpen,
+    introduction, leadParagraphCount: lead.length, figureCaption, xAxisLabel, plotDescription,
+    scenarioControlsVisible, compactCurves, curveControlsOpen, initialPlotSettings, partialContrast, partialPlotSettings,
     defaultReadoutClass, dynamicReadoutClass, smallReference, tinyReference,
     zeroHits, zeroReadout, missingFixed, corruptFixed, recoveredFixed, pageErrors,
     badRefit, recoveredRefit, baselineSeedCaption, baselineTieRate, sensitivitySeedNote, sensitivityAtBaseline,
@@ -350,6 +357,16 @@ assert.equal(output.xAxisLabel, 'Sample size (log₂ scale)');
 assert.match(output.plotDescription, /base-two logarithmic scale/);
 assert.match(output.introduction, /augmented inverse probability weighting \(AIPW\)/i);
 assert.match(output.introduction, /better overlap and fixed errors/i);
+assert.deepEqual({
+  leadParagraphs: output.leadParagraphCount,
+  exposesCurrentSettings: /Wald coverage.*reinforcing errors/i.test(output.initialPlotSettings),
+  updatesCurrentSettings: /Oracle recentering.*partially cancelling errors/i.test(output.partialPlotSettings),
+  namesDefaultContrast: /cancelling − reinforcing/i.test(output.charts.coverage),
+  namesPartialContrast: /cancelling − partially cancelling/i.test(output.partialContrast),
+}, {
+  leadParagraphs: 1, exposesCurrentSettings: true, updatesCurrentSettings: true,
+  namesDefaultContrast: true, namesPartialContrast: true,
+}, JSON.stringify({ settings: output.initialPlotSettings, wald: output.charts.coverage, partial: output.partialContrast }));
 assert.match(output.figureCaption, /simulated average treatment effect is 1\.000\./i);
 assert.match(output.figureCaption, /dashed line marks the nominal 95% coverage level\./i);
 assert.deepEqual(output.originalContrast, ['63.47 pp', '0.71 pp']);

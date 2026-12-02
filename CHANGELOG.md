@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stabilized rowwise AIPW scores under cancellation and overflow, and checked actual estimation sizes before summarizing refits.
+- Separated selected, candidate and joint interval denominators. Reported empty-cell fallback frequencies in original and bootstrap refits.
+- Added a paired expansion of the spline candidate set and a held-out propensity screen with a weaker-assignment comparison. Tightened the article introduction and figure annotations.
 - Stabilized extreme-propensity bounds, near-cancelling scores and small-level normal coverage. Preserved available interval results when sparse samples prevent a sandwich estimate.
 - Added single-setting replay for the main refit stream, an overlap comparison at fixed outcome signal, and nonlinear model selection without risk calibration. Validated dates and rank in the public covariate extract.
 - Made the fixed validation losses follow the selected plot, checked refit tie membership, and reconstructed paired coverage gaps from counts. Simplified secondary plot controls and enlarged the cover's factual MSE subtitle.

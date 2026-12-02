@@ -69,7 +69,9 @@ In the continuous weak-overlap experiment at **4,000** observations, ordinary in
 
 In the nonlinear benchmark, two arm-specific spline models compete on independent validation MSE without equating their population risks. In the setting where V-only has lower population MSE, it is selected in **1,191/1,200** runs. The selected sandwich interval covers **1.00%**, compared with **93.17%** for prespecified U-only. [Nonlinear selection results](validation/refit_nonlinear_selection.csv)
 
-The semi-synthetic check resamples 2019 employment and participation rates from **33** Canadian metropolitan areas. These covariates are highly correlated (**0.9837**). With simulated treatment and outcomes, **1,993/2,000** repetitions pass the near-tie rule. The sandwich interval selected by MSE covers **93.55%**, compared with **93.92%** under matched random selection. [Semi-synthetic results](validation/refit_semisynthetic_selection.csv) · [Statistics Canada source and licence](data/README.md)
+On the same nonlinear draws, making a two-variable spline eligible raises the selected sandwich coverage to **81.67%**. In a separate design with two assignment predictors and a prognostic variable, screening on held-out Brier loss before selecting by MSE gives **93.10%** ordinary coverage versus **76.40%** for unrestricted MSE when both assignment predictors carry substantial signal. The screen gives **92.60%** versus **91.90%** when V has weaker assignment signal. [Expanded candidate set](validation/refit_nonlinear_expanded.csv) · [Propensity screen](validation/refit_brier_screen.csv)
+
+The semi-synthetic check resamples 2019 employment and participation rates from **33** Canadian metropolitan areas. These covariates are highly correlated (**0.9837**). With simulated treatment and outcomes, **1,993/2,000** repetitions pass the near-tie rule. The sandwich interval selected by MSE has a **93.55%** simulated hit rate. The matched random rule's estimated expected coverage is **93.92%**. [Semi-synthetic results](validation/refit_semisynthetic_selection.csv) · [Statistics Canada source and licence](data/README.md)
 
 ## Limitations
 

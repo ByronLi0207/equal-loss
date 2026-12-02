@@ -25,8 +25,7 @@
   <main>
     <h1>Equal prediction loss and AIPW interval coverage</h1>
     <p class="byline">ByronLi0207 · version 0.1.0 · <time datetime="2026-12-02">2 December 2026</time></p>
-    <p>This augmented inverse probability weighting (AIPW) simulation compares outcome models with equal population mean squared prediction error in each stratum and treatment arm.</p>
-    <p>With better overlap and fixed errors at <strong id="hero-n">4,000</strong> observations, nominal <strong id="hero-nominal">95%</strong> intervals cover the true effect in <strong id="hero-result">95.25% versus 1.00%</strong> of runs with cancelling and reinforcing errors.</p>
+    <p>At <strong id="hero-n">4,000</strong> observations with better overlap and fixed errors, nominal <strong id="hero-nominal">95%</strong> intervals from augmented inverse probability weighting (AIPW) cover the true effect in <strong id="hero-result">95.25% versus 1.00%</strong> of runs with cancelling and reinforcing errors.</p>
     <p class="error" id="data-error" role="alert" hidden></p>
     <noscript><p class="error">Enable JavaScript to explore the simulation. The method and reproduction instructions are below.</p></noscript>
 
@@ -43,14 +42,14 @@
         </div>
       </div>
       <div class="plot-heading">
-        <p class="chart-measure" id="coverage-subtitle" hidden></p>
         <details id="plot-options">
-          <summary>Change curves</summary>
+          <summary><span id="plot-options-label">Wald coverage · reinforcing errors</span><span class="visually-hidden">. Select an interval type or comparison errors.</span></summary>
           <div class="controls scenario-controls">
-            <label>Comparison errors <select id="comparison"><option value="reinforcing">Reinforcing</option><option value="partial">Partly cancelling</option></select></label>
+            <label>Comparison errors <select id="comparison"><option value="reinforcing">Reinforcing</option><option value="partial">Partially cancelling</option></select></label>
             <label>Coverage measure <select id="metric"><option value="coverage">Wald coverage</option><option value="normal_coverage">Normal reference</option><option value="centered_coverage">Oracle recentering</option></select></label>
           </div>
         </details>
+        <p class="chart-measure" id="coverage-subtitle" hidden></p>
       </div>
       <p class="error" id="fixed-error" role="alert" hidden></p>
       <div id="fixed-results" hidden>
@@ -64,7 +63,7 @@
           <p class="paired-note" id="pair-readout"></p>
         </div>
       </div>
-      <figcaption>Figure 1. The simulated average treatment effect is <span id="hero-truth">1.000</span>. The dashed line marks the nominal <span id="plot-nominal">95%</span> coverage level. <a id="download-fixed" download="fixed_coverage.csv">Coverage CSV</a> · <a id="download-paired" download="fixed_pairs.csv">Paired coverage CSV</a></figcaption>
+      <figcaption>Figure 1. At each sample size, both outcome models have the same expected squared prediction error in every stratum and treatment arm. The simulated average treatment effect is <span id="hero-truth">1.000</span>. The dashed line marks the nominal <span id="plot-nominal">95%</span> coverage level. <a id="download-fixed" download="fixed_coverage.csv">Coverage CSV</a> · <a id="download-paired" download="fixed_pairs.csv">Paired coverage CSV</a></figcaption>
     </figure>
 
     <section aria-labelledby="method">

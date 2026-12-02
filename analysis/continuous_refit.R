@@ -146,18 +146,40 @@ continuous_refit_comparators <- function(draws) {
   scopes <- list(all = rep(TRUE, ncol(draws)), tie = as.logical(draws["near_tie", ]))
   rows <- lapply(names(modes), function(interval) {
     hits <- draws[modes[[interval]], , drop = FALSE]
-    valid <- colSums(is.na(hits)) == 0L
     do.call(rbind, lapply(names(scopes), function(subset) {
-      take <- scopes[[subset]] & valid
+      take <- which(scopes[[subset]])
       choose_v <- draws["choose_v", take]
+      hit_u <- hits[1L, take]
+      hit_v <- hits[2L, take]
+      available_u <- !is.na(hit_u)
+      available_v <- !is.na(hit_v)
+      both <- available_u & available_v
+      selected <- ifelse(choose_v, hit_v, hit_u)
+      selected_available <- !is.na(selected)
+      random <- continuous_random_comparison(hit_u[both], hit_v[both], choose_v[both])
+      average <- function(x) if (length(x)) mean(x) else NA_real_
       ci_se <- widths[[interval]]
-      data.frame(interval, subset, count = sum(take), unavailable = sum(scopes[[subset]] & !valid),
-                 tie_count = sum(draws["near_tie", ]), choose_v_count = sum(choose_v),
-                 empirical_sd_u = stats::sd(draws["estimate_u", take]),
-                 empirical_sd_v = stats::sd(draws["estimate_v", take]),
-                 mean_se_u = if (any(take)) mean(draws[ci_se[1L], take]) else NA_real_,
-                 mean_se_v = if (any(take)) mean(draws[ci_se[2L], take]) else NA_real_,
-                 continuous_random_comparison(hits[1L, take], hits[2L, take], choose_v))
+      selected_cover_count <- sum(selected[selected_available])
+      data.frame(interval, subset, count = sum(both), unavailable = sum(!both),
+                 tie_count = sum(draws["near_tie", ]), choose_v_count = sum(choose_v[both]),
+                 empirical_sd_u = stats::sd(draws["estimate_u", take[available_u]]),
+                 empirical_sd_v = stats::sd(draws["estimate_v", take[available_v]]),
+                 mean_se_u = average(draws[ci_se[1L], take[available_u]]),
+                 mean_se_v = average(draws[ci_se[2L], take[available_v]]),
+                 coverage_u = average(hit_u[available_u]), coverage_v = average(hit_v[available_v]),
+                 mse_selected_coverage = average(selected[selected_available]),
+                 matched_random_coverage = random$matched_random_coverage,
+                 mse_minus_matched_random = random$mse_minus_matched_random,
+                 paired_mcse_vs_matched_random = random$paired_mcse_vs_matched_random,
+                 reps_subset = length(take), available_count_u = sum(available_u), cover_count_u = sum(hit_u[available_u]),
+                 available_count_v = sum(available_v), cover_count_v = sum(hit_v[available_v]),
+                 mse_selected_choose_v_count = sum(choose_v), mse_selected_available_count = sum(selected_available),
+                 mse_selected_cover_count = selected_cover_count,
+                 mse_selected_availability_rate = average(selected_available),
+                 mse_selected_operational_coverage = if (length(take)) selected_cover_count / length(take) else NA_real_,
+                 matched_random_count = sum(both), coverage_u_both_available = random$coverage_u,
+                 coverage_v_both_available = random$coverage_v,
+                 mse_selected_coverage_both_available = random$mse_selected_coverage)
     }))
   })
   do.call(rbind, rows)

@@ -1,5 +1,5 @@
 # Resample within each original fold and refit both nuisance models for each draw.
-refit_bootstrap_estimates <- function(fold_one, fold_two, design, replicates) {
+refit_bootstrap_draws <- function(fold_one, fold_two, design, replicates) {
   valid_fold <- function(counts) {
     length(counts) == nrow(design$atoms) && refit_valid_counts(counts, 0) &&
       sum(counts) > 0 && sum(counts) <= .Machine$integer.max
@@ -10,9 +10,16 @@ refit_bootstrap_estimates <- function(fold_one, fold_two, design, replicates) {
   n_two <- sum(fold_two)
   one <- stats::rmultinom(replicates, n_one, fold_one)
   two <- stats::rmultinom(replicates, n_two, fold_two)
-  scores_one <- refit_atom_scores(design$atoms, refit_fit(two, design, "u"))$score
-  scores_two <- refit_atom_scores(design$atoms, refit_fit(one, design, "u"))$score
-  (colSums(one * scores_one) + colSums(two * scores_two)) / (n_one + n_two)
+  fit_one <- refit_fit(two, design, "u")
+  fit_two <- refit_fit(one, design, "u")
+  scores_one <- refit_atom_scores(design$atoms, fit_one)$score
+  scores_two <- refit_atom_scores(design$atoms, fit_two)$score
+  list(estimate = (colSums(one * scores_one) + colSums(two * scores_two)) / (n_one + n_two),
+       fallback = fit_one$fallback | fit_two$fallback)
+}
+
+refit_bootstrap_estimates <- function(fold_one, fold_two, design, replicates) {
+  refit_bootstrap_draws(fold_one, fold_two, design, replicates)$estimate
 }
 
 # Plug the empirical law into the U-only influence function. The full-sample
@@ -85,15 +92,21 @@ refit_bootstrap_scenario <- function(overlap, n, first_n, seed, replicates, boot
   fold_two <- stats::rmultinom(replicates, n - first_n, probability)
   # This comparison uses the prespecified U-only fit, without any validation selection.
   original <- refit_evaluate(fold_one, fold_two, holdout = NULL, design, "u", population)
-  bootstrap_se <- vapply(seq_len(replicates), function(i) {
-    estimates <- refit_bootstrap_estimates(fold_one[, i], fold_two[, i], design, bootstrap_reps)
-    stats::sd(estimates)
-  }, numeric(1))
+  bootstrap <- vapply(seq_len(replicates), function(i) {
+    draws <- refit_bootstrap_draws(fold_one[, i], fold_two[, i], design, bootstrap_reps)
+    c(se = stats::sd(draws$estimate), fallback_count = sum(draws$fallback))
+  }, numeric(2L))
+  outer_fallback <- sum(original$fallback)
+  inner_fallback <- sum(bootstrap["fallback_count", ])
+  inner_total <- as.double(replicates) * bootstrap_reps
+  fallback <- data.frame(outer_fallback_reps = outer_fallback, outer_fallback_rate = outer_fallback / replicates,
+                         inner_fallback_draws = inner_fallback, inner_total_draws = inner_total,
+                         inner_fallback_rate = inner_fallback / inner_total)
   z <- stats::qnorm((1 + design$coverage_level) / 2)
   first_fold_share <- first_n / n
   se <- list(score = original$se, feasible = original$se_feasible,
              sandwich = refit_sandwich_se(fold_one + fold_two, design, first_fold_share),
-             bootstrap = bootstrap_se)
+             bootstrap = bootstrap["se", ])
   hits <- lapply(se, function(standard_error) {
     ifelse(is.finite(standard_error), abs(original$estimate - design$tau) <= z * standard_error, NA)
   })
@@ -120,7 +133,7 @@ refit_bootstrap_scenario <- function(overlap, n, first_n, seed, replicates, boot
     data.frame(config, first = methods[1L], second = methods[2L],
                refit_interval_pair(hits[[methods[1L]]], hits[[methods[2L]]]))
   })
-  list(summary = do.call(rbind, rows), pairs = do.call(rbind, pairs))
+  list(summary = cbind(do.call(rbind, rows), fallback), pairs = cbind(do.call(rbind, pairs), fallback))
 }
 
 run_refit_bootstrap <- function(validation) {

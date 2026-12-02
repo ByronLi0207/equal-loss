@@ -13,7 +13,7 @@ shared_sign_limit <- function(design, n) {
       any(design$e <= 0 | design$e >= 1 | design$q <= 0 | design$q >= 1)) {
     stop("design requires probability weights and interior true and working propensities")
   }
-  tau <- design$m1 - design$m0
+  tau <- design$m1 - 1.0 * design$m0
   magnitude <- abs(design$d0)
   if (max(abs(tau - tau[1L])) > 1e-12 ||
       max(abs(magnitude - abs(design$d1))) > 1e-12) {

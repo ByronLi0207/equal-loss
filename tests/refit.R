@@ -226,6 +226,16 @@ metadata_error(c(sum(holdout), sum(holdout) + 1L))
 metadata_error(999L)
 matching <- refit_draws(design, one, two, comparison_holdout, sum(holdout))
 stopifnot(nrow(matching) == 2L, attr(matching, "validation_n") == sum(holdout))
+expect_size_error <- function(draws, n) {
+  error <- tryCatch(refit_summarize(draws, design, n), error = conditionMessage)
+  stopifnot(is.character(error), grepl("estimation sample size", error, fixed = TRUE))
+}
+set.seed(50L)
+minimal <- refit_replications(design, n = 2L, reps = 10L, validation_n = 1L)
+expect_size_error(minimal, 4000L)
+expect_size_error(minimal, c(2L, 2L))
+expect_size_error(matching, sum(one[, 1L]) + sum(two[, 1L]))
+stopifnot(identical(minimal$estimation_n, rep(2, 10L)), all(refit_summarize(minimal, design, 2L)$n == 2L))
 
 # Propensity ranges omit cells with no observations in the scoring fold.
 first_sparse <- first

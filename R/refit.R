@@ -349,6 +349,7 @@ refit_draws <- function(design, fold_one, fold_two, holdout, validation_n) {
   draws <- as.data.frame(do.call(c, columns))
   draws$tie <- abs(draws$mse_u - draws$mse_v) <= design$mse_tolerance &
     abs(draws$brier_u - draws$brier_v) <= design$brier_tolerance
+  draws$estimation_n <- colSums(fold_one) + colSums(fold_two)
   attr(draws, "validation_n") <- validation_n
   draws
 }
@@ -381,6 +382,11 @@ refit_wilson_interval <- function(hits, count) {
 
 refit_summarize <- function(draws, design, n) {
   total <- nrow(draws)
+  actual <- draws[["estimation_n"]]
+  if (length(n) != 1L || !refit_valid_counts(n, 2) || length(actual) != total ||
+      !refit_valid_counts(actual, 2) || any(actual != n)) {
+    stop("The reported estimation sample size n must match the two estimation folds in every draw.")
+  }
   ties <- sum(draws$tie)
   rate <- ties / total
   validation_n <- attr(draws, "validation_n")

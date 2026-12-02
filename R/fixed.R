@@ -12,6 +12,57 @@ strict_propensity <- function(q) {
   if (any(q <= 0 | q >= 1)) stop("Working propensities must be strictly between zero and one.", call. = FALSE)
 }
 
+# Evaluate the weighted residual when the usual score has lost precision.
+aipw_score_repair <- function(y, a, q, m0, m1) {
+  # Use the smaller weight without rounding 1 - q when q is close to zero.
+  baseline <- if (q <= .5) m1 else m0
+  other <- if (q <= .5) m0 else m1
+  weight <- if (q <= .5) q else 1 - q
+  values <- c(y, baseline, other)
+  # Leave headroom for Dekker splitting and summation in the largest inputs.
+  scale <- if (max(abs(values)) > 2^995) 2^30 else 1
+  scaled <- values / scale
+  split <- function(value) {
+    expanded <- (2^27 + 1) * value
+    high <- expanded - (expanded - value)
+    c(high, value - high)
+  }
+  weight_parts <- split(weight)
+  product_parts <- function(value) {
+    product <- value * weight
+    parts <- split(value)
+    remainder <- ((product - parts[1L] * weight_parts[1L]) - parts[2L] * weight_parts[1L]) -
+      parts[1L] * weight_parts[2L]
+    c(product, parts[2L] * weight_parts[2L] - remainder)
+  }
+
+  # Keep the rounding error from each addition as a separate summand.
+  terms <- c(scaled[1L], -scaled[2L], product_parts(scaled[2L]), -product_parts(scaled[3L]))
+  partials <- numeric()
+  for (term in terms) {
+    low_parts <- numeric()
+    for (part in partials) {
+      if (abs(part) > abs(term)) {
+        swap <- term
+        term <- part
+        part <- swap
+      }
+      total <- term + part
+      low <- part - (total - term)
+      if (low != 0) low_parts <- c(low_parts, low)
+      term <- total
+    }
+    partials <- c(low_parts, term)
+  }
+  residual <- sum(partials) * scale
+  if (scale != 1) {
+    # Restore any subnormal bits lost when the inputs were scaled down.
+    remainder <- values - scaled * scale
+    residual <- residual + (remainder[1L] - remainder[2L] + weight * (remainder[2L] - remainder[3L]))
+  }
+  if (a == 1) residual / q else -residual / (1 - q)
+}
+
 # The unnormalized augmented inverse probability weighting score.
 aipw_score <- function(y, a, q, m0, m1) {
   if (is.logical(a) && is.null(dim(a))) a <- as.integer(a)
@@ -24,19 +75,9 @@ aipw_score <- function(y, a, q, m0, m1) {
   contrast <- m1 - m0
   adjustment <- ifelse(a == 1, (y - m1) / q, (m0 - y) / (1 - q))
   score <- contrast + adjustment
-  # When large fitted terms cancel, combine them before subtracting the smaller outcome.
-  # The factual residual is better conditioned near a fitted mean and a tiny arm probability.
-  tolerance <- sqrt(.Machine$double.eps)
-  small_outcome <- abs(y) < pmin(abs(m0), abs(m1)) / 2
-  observed_probability <- ifelse(a == 1, q, 1 - q)
-  cancelled <- small_outcome & abs(score) < tolerance * pmax(abs(contrast), abs(adjustment))
-  overflowed <- !is.finite(score) & (small_outcome | observed_probability >= tolerance)
-  i <- which(cancelled | overflowed)
-  if (length(i)) {
-    blended_mean <- (1 - q[i]) * m1[i] + q[i] * m0[i]
-    residual <- y[i] - blended_mean
-    score[i] <- ifelse(a[i] == 1, residual, -residual) / observed_probability[i]
-  }
+  cancelled <- abs(score) < sqrt(.Machine$double.eps) * pmax(abs(contrast), abs(adjustment))
+  repair <- which(!is.finite(score) | cancelled)
+  score[repair] <- vapply(repair, function(i) aipw_score_repair(y[i], a[i], q[i], m0[i], m1[i]), numeric(1))
   if (any(!is.finite(score))) stop("The AIPW score is outside the finite numeric range.", call. = FALSE)
   score
 }

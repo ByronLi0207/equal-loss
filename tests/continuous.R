@@ -81,3 +81,26 @@ independent_cover <- mean(vapply(utils::combn(seq_along(choice), sum(choice), si
 stopifnot(comparison$matched_random_coverage == independent_cover,
           comparison$mse_selected_coverage == 1,
           comparison$mse_minus_matched_random == 1 - independent_cover)
+
+# A chosen interval may be valid when the other candidate cannot return one.
+sparse_draws <- rbind(hit_u = c(1, 0, 1, 0, 1, 0), hit_v = c(0, 1, 0, 1, 0, 1),
+                      hit_sandwich_u = c(1, NA, 1, 0, NA, NA),
+                      hit_sandwich_v = c(0, 1, NA, 1, NA, 1),
+                      estimate_u = 1:6, estimate_v = 6:1,
+                      se_u = rep(0.1, 6), se_v = rep(0.1, 6),
+                      sandwich_u = c(0.1, NA, 0.2, 0.3, NA, NA),
+                      sandwich_v = c(0.1, 0.2, NA, 0.3, NA, 0.4),
+                      choose_v = c(0, 1, 0, 0, 1, 0), near_tie = c(0, 1, 1, 0, 1, 1))
+comparison <- continuous_refit_comparators(sparse_draws)
+sandwich <- subset(comparison, interval == "sandwich" & subset == "all")
+stopifnot(sandwich$matched_random_count == 2L, sandwich$mse_selected_available_count == 4L,
+          sandwich$mse_selected_cover_count == 3L, sandwich$mse_selected_coverage == 0.75,
+          sandwich$mse_selected_coverage_both_available == 0.5,
+          sandwich$mse_selected_operational_coverage == 0.5,
+          sandwich$available_count_u == 3L, sandwich$cover_count_u == 2L, sandwich$coverage_u == 2 / 3,
+          sandwich$available_count_v == 4L, sandwich$cover_count_v == 3L, sandwich$coverage_v == 0.75,
+          sandwich$matched_random_coverage == 0.5, sandwich$mse_minus_matched_random == 0)
+sandwich_tie <- subset(comparison, interval == "sandwich" & subset == "tie")
+stopifnot(sandwich_tie$matched_random_count == 0L, sandwich_tie$mse_selected_available_count == 2L,
+          sandwich_tie$mse_selected_coverage == 1, sandwich_tie$mse_selected_operational_coverage == 0.5,
+          is.na(sandwich_tie$mse_selected_coverage_both_available), is.na(sandwich_tie$matched_random_coverage))

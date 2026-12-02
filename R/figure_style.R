@@ -71,7 +71,7 @@ with_figure <- function(path, height, title, subtitle, note, source, draw,
   draw()
   footer_scale <- footer_size / 0.95
   figure_text(0.07, 0.027 + 94 * footer_scale / height, note, footer_size, figure_note, adj = c(0, 1))
-  figure_text(0.07, 0.027 + 66 * footer_scale / height, paste("Source:", source), footer_size, figure_note, adj = c(0, 1))
+  figure_text(0.07, 0.027 + 66 * footer_scale / height, paste("Source:", source), footer_size, figure_dek, adj = c(0, 1))
   figure_text(0.07, 0.027 + 32 * footer_scale / height, figure_credit, 0.88 * footer_scale, font = 2, adj = c(0, 1))
   graphics::segments(0.07, 0.027, 0.93, 0.027, col = figure_ink, lwd = 0.8)
 }

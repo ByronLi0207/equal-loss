@@ -86,7 +86,7 @@
     return entries;
   }
 
-  function drawChart(view, baseline, comparison) {
+  function drawChart(view, baseline, comparison, comparisonLabel) {
     const plot = element('coverage-plot');
     chartWidth = Math.round(plot.clientWidth);
     const width = chartWidth || 920;
@@ -158,22 +158,20 @@
     const n = integers.format(state.n);
     const baselinePercent = metricCoverage(view.baseline, state.metric);
     const comparisonPercent = metricCoverage(view.comparison, state.metric);
-    const comparisonLabel = state.comparison === 'partial' ? 'partially cancelling' : 'reinforcing';
     write('plot-title', `At ${n} observations, coverage is ${baselinePercent} with cancelling errors and ${comparisonPercent} with ${comparisonLabel} errors.`);
     write('plot-desc', `${metrics[state.metric]} for cancelling and ${comparisonLabel} errors. `
       + 'The horizontal axis shows sample size on a base-two logarithmic scale.');
     write('plot-nominal', nominalPercent);
     const basis = state.metric === 'normal_coverage' ? 'Population score SD and fixed interval width'
       : `${integers.format(view.paired.replicates)} pairs per size`;
-    const measure = element('metric').selectedOptions[0].textContent;
-    write('coverage-subtitle', `${measure} · ${basis}`);
+    write('coverage-subtitle', basis);
     element('coverage-readout').classList.toggle('visually-hidden', isInitialView());
     element('coverage-readout').replaceChildren(
       create('strong', baselinePercent), ' with cancelling errors and ',
       create('strong', comparisonPercent), ` with ${comparisonLabel} errors.`,
     );
     const { difference, mcse } = lab.coverageComparison(view, state.metric);
-    const gap = `${comparisonMeasures[state.metric]} (cancelling − comparison) ${formats.points(difference)}`;
+    const gap = `${comparisonMeasures[state.metric]} (cancelling − ${comparisonLabel}) ${formats.points(difference)}`;
     write('pair-readout', mcse === null ? `${gap}.` : `${gap} ± ${formats.points(mcse)} Monte Carlo SE.`);
   }
 
@@ -264,6 +262,9 @@
     write('sample-size-value', size);
     element('sample-size').setAttribute('aria-valuetext', `${size} observations`);
     try {
+      const measure = element('metric').selectedOptions[0].textContent;
+      const comparisonLabel = element('comparison').selectedOptions[0].textContent.toLowerCase();
+      write('plot-options-label', `${measure} · ${comparisonLabel} errors`);
       const view = lab.summarize(data, state);
       const baseline = lab.plotPoints(data, state, 'cancelling');
       const comparison = lab.plotPoints(data, state, state.comparison);
@@ -272,7 +273,7 @@
         throw new Error('Incomplete series in study results.');
       }
       fixedResults.forEach(result => { result.hidden = false; });
-      drawChart(view, baseline, comparison);
+      drawChart(view, baseline, comparison, comparisonLabel);
       showBias(view);
       showPrecision(view);
       if (isInitialView()) fixedHero(view);

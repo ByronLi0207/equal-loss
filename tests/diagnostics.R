@@ -11,6 +11,10 @@ stopifnot(isTRUE(all.equal(result$max_abs_bias, .2)),
           isTRUE(all.equal(result$variance_at_limit, 4.12)),
           isTRUE(all.equal(result$max_standardized_bias, 2 / sqrt(4.12))),
           identical(result$aligned_sign, c(1, -1)))
+integer_effect <- data.frame(w = 1, e = .4, q = .5, m0 = -2000000000L, m1 = 2000000000L, d0 = 1L, d1 = 1L)
+integer_limit <- shared_sign_limit(integer_effect, n = 4000)
+stopifnot(isTRUE(all.equal(integer_limit, shared_sign_limit(transform(integer_effect, m0 = 0, m1 = 0), n = 4000))),
+          isTRUE(all.equal(integer_limit$max_abs_bias, .4)))
 stopifnot(isTRUE(all.equal(coverage_reference(0, 2, 100), .95)),
           isTRUE(all.equal(coverage_reference(-.2, 2, 100), coverage_reference(.2, 2, 100))),
           coverage_reference(.2, 2, 100) < .95,

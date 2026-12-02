@@ -31,6 +31,16 @@ single_atom <- rep(0, nrow(design$atoms))
 single_atom[1L] <- 5
 stopifnot(stats::sd(refit_bootstrap_estimates(single_atom, single_atom, design, 3L)) == 0)
 stopifnot(inherits(try(refit_bootstrap_estimates(fold_one, fold_two[-1L], design, 3L), silent = TRUE), "try-error"))
+stopifnot(identical(refit_bootstrap_draws(single_atom, single_atom, design, 3L)$fallback, rep(TRUE, 3L)))
+
+missing_group_arm <- function(counts) {
+  atoms <- design$atoms
+  colSums(rowsum(counts, paste(atoms$u, atoms$a)) == 0L) > 0L
+}
+set.seed(72L)
+diagnostics <- refit_bootstrap_draws(fold_one, fold_two, design, bootstrap_reps)
+stopifnot(identical(diagnostics$estimate, actual),
+          identical(diagnostics$fallback, missing_group_arm(resampled_one) | missing_group_arm(resampled_two)))
 
 # Compare the empirical sandwich to a numerical derivative of g-computation.
 counts <- fold_one + fold_two
@@ -104,3 +114,10 @@ stopifnot(identical(as.numeric(summary$available_replicates), ifelse(sandwich, 9
           all(summary$cover_count / summary$available_replicates == summary$coverage),
           all(pairs$both + pairs$first_only + pairs$second_only + pairs$neither == pairs$available_replicates),
           all(pairs$first_only + pairs$second_only == pairs$discordant))
+
+fallback_trial <- refit_bootstrap_scenario("weak", 100L, 80L, 1L, 100L, 199L)
+for (table in fallback_trial) {
+  stopifnot(all(table$outer_fallback_reps == 73L), all(table$outer_fallback_rate == 0.73),
+            all(table$inner_fallback_draws == 17801L), all(table$inner_total_draws == 19900L),
+            all(table$inner_fallback_rate == 17801 / 19900), "outer_fallback_rate" %in% names(table))
+}

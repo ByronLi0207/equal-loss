@@ -46,7 +46,7 @@ $$
 
 For an interior propensity $p$ write $\alpha_p(A,X)=A/p(X)-(1-A)/(1-p(X))$. Then $B=E[(\alpha_e-\alpha_q)d_{AX}]$ and $K=\|\alpha_e-\alpha_q\|_{L^2(P_{A,X})}^2$. The bound is the finite-support form of the Riesz representer remainder bound under the factual observation law. When $K>0$, the two error directions $d_{AX}=\pm\sqrt{D/K}(\alpha_e-\alpha_q)$ attain both endpoints. The largest bias separation at the same total excess loss and working propensity is $2\sqrt{DK}$. When $K=0$, every allowable outcome error gives zero bias. This larger class permits changes in the allocation of loss across cells. [Riesz representer formulation](https://arxiv.org/abs/1802.08667) · [Attainment checks](../validation/fixed_risk_bounds.csv)
 
-The implementation normalizes the risk gradient on a log scale before multiplying by the square root of the excess MSE. This keeps the bound computable when the gradient overflows on its own. Finite-support score moments combine the working errors before adding outcome noise and center the arm means before computing dispersion. [Numerical regression checks](../tests/fixed.R)
+The implementation normalizes the risk gradient on a log scale before multiplying by the square root of the excess MSE. This keeps the bound computable when the gradient overflows on its own. Finite-support score moments combine the working errors before adding outcome noise and center the arm means before computing dispersion. For ill-conditioned rowwise scores, the evaluator uses a compensated, rescaled weighted residual before the inverse-propensity division. [Numerical regression checks](../tests/fixed.R)
 
 ### Sharp bound in standard-error units
 
@@ -148,7 +148,7 @@ For the bootstrap, hold the original fold sizes and membership pools fixed. Resa
 | Weaker, 4,000, 50/50 | 717 | 951 | 948 | 948 | 8 |
 | Weaker, 4,000, 80/20 | 477 | 939 | 939 | 936 | 9 |
 
-The sparse weak-overlap scenario uses **100** observations with an **80/20** split, **100** replications and **199** bootstrap resamples per replication. The sandwich is unavailable in **3** replications with a missing arm within a group. It covers in **84/97** available replications. The bootstrap covers in **90/100**. Each method reports availability, and paired comparisons use the replications on which both intervals are available. The larger scenarios have complete availability. [Sparse benchmark and denominators](../validation/refit_bootstrap.csv) · [Pairwise available counts](../validation/refit_interval_pairs.csv)
+The sparse weak-overlap scenario uses **100** observations with an **80/20** split, **100** replications and **199** bootstrap resamples per replication. The sandwich is unavailable in **3** replications with a missing arm within a group. It covers in **84/97** available replications. The bootstrap covers in **90/100**. At least one training-fold outcome fit uses the empty-cell fallback in **73/100** original replications and **17,801/19,900 (89.45%)** within-fold bootstrap refits. These are fallback frequencies with an interval still computable in the bootstrap. Each method reports interval availability, and paired comparisons use replications on which both intervals are available. [Sparse benchmark and denominators](../validation/refit_bootstrap.csv) · [Pairwise available counts](../validation/refit_interval_pairs.csv)
 
 ### Overlap with a fixed outcome signal
 
@@ -221,6 +221,8 @@ For comparison, match the fraction $p$ of draws in which the MSE rule chooses V-
 
 In the same **2,000** weak-overlap repetitions, the ordinary interval gives **49.50%** after MSE selection versus **49.16%** under matched random selection, a gap of **0.34** percentage points (Monte Carlo SE **0.45** points). For sandwich intervals, the corresponding results are **51.10%** and **50.80%**. Correcting dispersion in the prespecified U-only model has a different effect from selecting between a centered candidate and a biased one. [Selection comparators](../validation/refit_continuous_comparators.csv)
 
+When one interval is unavailable, each candidate's coverage uses its own available denominator. Coverage after MSE selection uses the replications in which the chosen interval is available. Operational coverage divides the same hit count by all attempted replications. The matched random expectation and its paired gap use the subset on which both intervals are available, with the MSE choice frequency calculated on that subset. In the sparse spline check with **100** attempted replications, the selected sandwich covers in **44/78** available cases. On the common-availability subset it covers in **29/56**. [Sparse selection denominators](../validation/refit_sparse_selection.csv)
+
 ### Selection between nonlinear outcome models
 
 With independent uniform $U,V$ on $[-1,1]$, let $e(U)=\operatorname{logit}^{-1}[2.6U+0.55\sin(\pi U)]$ and
@@ -233,13 +235,30 @@ The candidates fit arm-specific natural cubic splines on either U or V. Both use
 
 In **1,200** draws per setting with **2,000** estimation and **2,000** independent validation observations, the larger signal favors V-only in population MSE (**1.02287** versus **1.05090**). MSE selects V-only in **1,191/1,200** draws. The selected sandwich interval covers **1.00%** versus **93.17%** for prespecified U-only, and the matched random rule yields **0.95%** expected coverage. At the smaller signal the selected sandwich interval covers **77.50%**, versus **93.33%** for prespecified U-only. Both settings have zero rank fallbacks or unavailable intervals in the archived draws. Coverage is relative to the known simulated ATE. [Nonlinear selection, coverage and failure rates](../validation/refit_nonlinear_selection.csv)
 
+### Expanding the spline candidate set
+
+Replay the higher-signal design on the same **1,200** draws, adding an arm-specific additive spline on both U and V to the two original candidates. Keep the pooled propensity, estimator and independent MSE rule fixed. With the two original candidates, the selected sandwich interval covers in **12/1,200 (1.00%)**. With the expanded set it covers in **980/1,200 (81.67%)**, a paired gain of **80.67** percentage points (Monte Carlo SE **1.15** points). The two-variable candidate is selected in **1,056/1,200** draws. Prespecifying that candidate gives **1,113/1,200 (92.75%)** sandwich coverage. [Paired candidate-set comparison](../validation/refit_nonlinear_expanded.csv)
+
+### Screening propensity predictions before selecting by outcome MSE
+
+In a separate design, let U, V and W be independent uniforms on $[-1,1]$. The assignment logit is $1.4U+0.50\sin(\pi U)+k[1.1V-0.40\sin(\pi V)]$. The outcome is
+
+$$
+Y=0.38\sin(\pi U)+0.40[V+0.30\cos(\pi V)]+0.80\cos(\pi W)
++A(1+0.30U-0.20V)+\epsilon.
+$$
+
+The ATE is one under the centered covariate law. U and V affect assignment and outcomes, and W is prognostic. The candidates use two variables each: UV, UW and VW. They fit arm-specific additive splines and logistic propensities with linear and sine terms on the included pair, using predictions clipped to $[0.01,0.99]$. The prespecified UV reference uses the measured adjustment set in this design. The feasible screen keeps candidates within **0.005** Brier loss of the held-out minimum, then chooses the smallest held-out factual MSE. The screen uses observed treatments and outcomes on the validation sample. All policies report cross-fitted ordinary score intervals. [Policy and coverage table](../validation/refit_brier_screen.csv) · [Implementation](../analysis/selection_strategies.R)
+
+With $k=1$, unrestricted MSE chooses UV in **0/1,000** draws, compared with **868/1,000** for the Brier-screened MSE rule. Coverage is **76.40%** and **93.10%**, with a paired gain of **16.70** percentage points (Monte Carlo SE **1.30** points). The prespecified UV model covers **95.50%**. With $k=0.25$, the screen chooses UV in **0/1,000** draws. Coverage is **91.90%** and **92.60%**, a paired gain of **0.70** points (Monte Carlo SE **0.26** points). The usefulness of the fixed Brier tolerance depends on how much treatment predictability is lost by omitting an adjustment variable. [Assignment-strength comparison](../validation/refit_brier_screen.csv)
+
 ### Semi-synthetic check with Canadian metropolitan covariates
 
 The empirical joint distribution uses the 2019 employment and participation rates for **33** whole Canadian census metropolitan areas from Statistics Canada. Draw covariate pairs uniformly with replacement. Center each rate at the unweighted cross-area mean and scale by its largest absolute deviation. The two rates have a Pearson correlation of **0.9837** in the equally weighted fixture. Let $U$ and $V$ be the resulting employment and participation covariates. Treatment and outcomes follow the same synthetic equations as in the continuous experiment. The treatment probability is $1/2+sU$. [Frozen covariates and source licence](../data/README.md) · [Archived table](https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410009601)
 
 Calibration uses the empirical covariate law and the known synthetic treatment weights. Write $R_{U\mid V}$ for the factual squared residual of projecting $U$ onto $(1,V)$ separately in each arm, averaged over both arms under their true probabilities. Define $R_{V\mid U}$ analogously. Setting $c=b\sqrt{R_{U\mid V}/R_{V\mid U}}$ equalizes the limiting outcome MSE of the two restricted regressions. In this design both MSEs are **1.000379**, and the shared population Brier risk is **0.25**. The two limiting ATE biases are **−0.00034** and **0.00472**. [Population calibration and interval comparisons](../validation/refit_semisynthetic_selection.csv)
 
-At **4,000** estimation and **2,000** independent validation observations, **1,993/2,000 (99.65%)** pass the declared near-tie rule. With ordinary score intervals, selection by validation MSE covers **90.40%** versus **90.55%** under matched random selection. With sandwich intervals, the corresponding results are **93.55%** and **93.92%**, a gap of **−0.37** percentage points (Monte Carlo SE **0.15** points). These are simulated coverage and near-tie rates under this specific treatment and outcome design on the archived covariates. [Semi-synthetic results](../validation/refit_semisynthetic_selection.csv) · [Selection code](../analysis/semisynthetic_refit.R)
+At **4,000** estimation and **2,000** independent validation observations, **1,993/2,000 (99.65%)** pass the declared near-tie rule. For MSE selection, the simulated hit rates are **90.40%** with ordinary score intervals and **93.55%** with sandwich intervals. The corresponding matched-random expected coverage estimates are **90.55%** and **93.92%**. The sandwich difference is **−0.37** percentage points (Monte Carlo SE **0.15** points). The observed data supply only the two covariates. Assignment and outcomes, including the ATE, come from the simulation. [Semi-synthetic results](../validation/refit_semisynthetic_selection.csv) · [Selection code](../analysis/semisynthetic_refit.R)
 
 ## Reporting near-tied validation losses
 

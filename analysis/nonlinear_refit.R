@@ -7,6 +7,14 @@ nonlinear_treatment <- function(u) stats::plogis(2.6 * u + 0.55 * sin(pi * u))
 nonlinear_confounder <- function(u) u + 0.45 * sin(2 * pi * u)
 nonlinear_prognostic <- function(v) cos(pi * v)
 
+nonlinear_refit_sample <- function(n, b, c, tau) {
+  u <- stats::runif(n, -1, 1)
+  v <- stats::runif(n, -1, 1)
+  a <- stats::rbinom(n, 1L, nonlinear_treatment(u))
+  y <- b * nonlinear_confounder(u) + c * nonlinear_prognostic(v) + tau * a + sample(c(-1, 1), n, replace = TRUE)
+  list(u = u, v = v, a = a, y = y)
+}
+
 nonlinear_population <- function(b, c, grid_n = 8192L) {
   x <- -1 + (2 * seq_len(grid_n) - 1) / grid_n
   h <- nonlinear_refit_basis(x)
@@ -95,12 +103,9 @@ nonlinear_refit_scenario <- function(c, n, validation_n, reps, seed) {
   set.seed(seed)
   total <- n + validation_n
   draws <- replicate(reps, {
-    u <- stats::runif(total, -1, 1)
-    v <- stats::runif(total, -1, 1)
-    a <- stats::rbinom(total, 1L, nonlinear_treatment(u))
-    y <- b * nonlinear_confounder(u) + c * nonlinear_prognostic(v) + tau * a + sample(c(-1, 1), total, replace = TRUE)
-    u_fit <- nonlinear_refit_candidate(nonlinear_refit_basis(u), y, a, n)
-    v_fit <- nonlinear_refit_candidate(nonlinear_refit_basis(v), y, a, n)
+    sample <- nonlinear_refit_sample(total, b, c, tau)
+    u_fit <- nonlinear_refit_candidate(nonlinear_refit_basis(sample$u), sample$y, sample$a, n)
+    v_fit <- nonlinear_refit_candidate(nonlinear_refit_basis(sample$v), sample$y, sample$a, n)
     err_u <- abs(u_fit$estimate - tau)
     err_v <- abs(v_fit$estimate - tau)
     c(hit_u = err_u <= z * u_fit$se, hit_v = err_v <= z * v_fit$se,
@@ -123,4 +128,6 @@ run_nonlinear_refit <- function(validation) {
                       n = 2000L, validation_n = 2000L, reps = 1200L, seed = 20270102L)
   utils::write.csv(do.call(rbind, scenarios), file.path(validation, "refit_nonlinear_selection.csv"),
                    row.names = FALSE, na = "")
+  sparse <- nonlinear_refit_scenario(0.13, n = 16L, validation_n = 20L, reps = 100L, seed = 42L)
+  utils::write.csv(sparse, file.path(validation, "refit_sparse_selection.csv"), row.names = FALSE, na = "")
 }

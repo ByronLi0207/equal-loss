@@ -19,6 +19,15 @@ near(aipw_score(c(-1, 1, -1, 1), c(0, 0, 1, 1), rep(.5, 4), rep(-1e16, 4), rep(1
 near(aipw_score(1, 1, .5, -1e308, 1e308), 2)
 near(aipw_score(6e307, 1, .5, -1e308, 1e308) / 1e308, 1.2)
 near(aipw_score(1e300, 1, 1e-300, 0, 1e300) / 1e300, 1)
+near(aipw_score(2^52 + 1, 1, .75, 0, 2^54), 4 / 3)
+near(aipw_score((1 - .1) * 2^54, 1, .1, 0, 2^54), 5)
+near(aipw_score(4503599627370494.5, 1, .5 + 2^-53, 0, 2^53 - 1) / 2^-52,
+     -.5 / (.5 + 2^-53))
+large_outcome <- 1e308 - 1e299
+near(aipw_score(large_outcome, 1, 1e-9, -1e308, 1e308) / 1e308,
+     2 + ((large_outcome - 1e308) / 1e-9) / 1e308)
+near(aipw_score(-8.5e307, 1, .95, -8e307, 1.1e308) / 1e308, (-.85 - .05 * 1.1 + .95 * .8) / .95)
+stopifnot(identical(aipw_score(2^-1073, 1, .5, -1e308, 1e308), 2^-1072))
 error_mentions(aipw_score(c(3, 0), 1, .5, 1, 2), "same length")
 error_mentions(aipw_score(3, 2, .5, 1, 2), "binary")
 error_mentions(aipw_score(3, 1, 1, 1, 2), "strictly between")
