@@ -2,12 +2,14 @@
 
 fixed_replicates <- function(n, counts, moment, z) {
   replications <- ncol(counts)
-  score <- moment$atoms$score
-  estimate <- drop(crossprod(score, counts)) / n
-  second_moment <- drop(crossprod(score^2, counts)) / n
-  standard_error <- sqrt(pmax(second_moment - estimate^2, 0) / (n - 1))
-  covered <- abs(estimate - moment$truth) <= z * standard_error
-  centered <- abs(estimate - moment$truth - moment$bias) <= z * standard_error
+  score <- moment$atoms$score_minus_truth
+  if (is.null(score)) score <- moment$atoms$score - moment$truth
+  error <- drop(crossprod(score, counts)) / n
+  # Center each draw at its sample mean before squaring the score deviations.
+  deviations <- outer(score, error, "-") * sqrt(counts / n / (n - 1))
+  standard_error <- sqrt(colSums(deviations^2))
+  covered <- abs(error) <= z * standard_error
+  centered <- abs(error - moment$bias) <= z * standard_error
   coverage <- mean(covered)
   standardized_bias <- (moment$bias / moment$score_sd) * sqrt(n)
   shift <- abs(standardized_bias)
@@ -15,8 +17,8 @@ fixed_replicates <- function(n, counts, moment, z) {
   list(covered = covered, centered = centered, summary = data.frame(
     truth = moment$truth, cover_count = sum(covered), coverage = coverage,
     coverage_mcse = sqrt(coverage * (1 - coverage) / replications),
-    bias = moment$bias, mc_bias = mean(estimate - moment$truth), score_sd = moment$score_sd,
-    empirical_sd = stats::sd(estimate), mean_se = mean(standard_error),
+    bias = moment$bias, mc_bias = mean(error), score_sd = moment$score_sd,
+    empirical_sd = stats::sd(error), mean_se = mean(standard_error),
     mean_width = 2 * z * mean(standard_error), standardized_bias = standardized_bias,
     normal_coverage = stats::pnorm(z - shift) - stats::pnorm(-z - shift),
     centered_coverage = mean(centered), centered_cover_count = sum(centered),

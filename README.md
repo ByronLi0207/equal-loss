@@ -2,13 +2,13 @@
 
 ![Observed AIPW interval coverage by sample size for cancelling, partly cancelling and reinforcing outcome-model errors.](validation/equal-loss.png)
 
-<sub>Coverage of nominal 95% intervals for the average treatment effect (ATE), from paired simulations with equal outcome prediction losses in each stratum and treatment arm.</sub>
+<sub>Coverage of nominal 95% intervals for the average treatment effect (ATE), from paired simulations with equal population mean squared prediction error in each stratum and treatment arm.</sub>
 
 Equal Loss studies how the direction of outcome prediction errors affects augmented inverse probability weighting (AIPW). With better overlap and **4,000 observations**, changing the error signs alone produced a **94.25-percentage-point** coverage gap. Vary overlap, error rates and sign patterns to see when the gap persists. [Interactive article](docs/index.html) · [Fixed-model results](validation/fixed_coverage.csv)
 
 ## Installation
 
-Install [R](https://cran.r-project.org/) and [Node.js](https://nodejs.org/) at the versions in [environment.lock](environment.lock). Figure generation uses R’s native PNG device.
+Install R and Node.js at the versions in `environment.lock`. The charts use R's native PNG device and the repository's figure style, which selects Arial and Georgia where available. [R](https://cran.r-project.org/) · [Node.js](https://nodejs.org/) · [Environment lock](environment.lock) · [Figure style](R/figure_style.R)
 
 ## Usage
 
@@ -20,6 +20,23 @@ make all
 
 Open `docs/index.html` locally to explore the results. The `docs/` directory can also serve as a static site. With Chrome installed, `node tests/browser.mjs` checks the coverage controls, displays and refit diagnostics.
 
+### Call the R functions
+
+From the repository root, use the core score function on observations with already fitted nuisance predictions. This example also retrieves the exact population moments of a synthetic design.
+
+```r
+source("R/fixed.R")
+scores <- aipw_score(y = c(0, 2), a = c(0, 1), q = c(0.5, 0.5),
+                     m0 = c(0, 0), m1 = c(1, 1))
+mean(scores)
+
+design <- fixed_design(n = 4000L, overlap = "good", rate = "fixed", alignment = "reinforcing")
+moments <- fixed_moments(design)
+c(ate = moments$truth, bias = moments$bias, expected_mse = moments$mse)
+```
+
+`aipw_score()` takes equally long, nonempty vectors of finite values. Treatment `a` is binary and also accepts a logical vector. `q` contains fitted probabilities strictly between zero and one. `m0` and `m1` contain fitted outcomes under control and treatment for the same rows. The function returns one score per observation. For `fixed_design()`, `n` is an integer of at least 250. The overlap options are `good` and `weak`. The rate and alignment options are listed in the design function. [R entry points](R/fixed.R)
+
 ## Method
 
 For stratum $x$, let $w_x$ be its mass, $e_x$ its true treatment propensity and $q_x$ its working propensity. Let $d_{ax}=g_a(x)-m_a(x)$ be the working outcome error in arm $a$. The stratum’s AIPW bias contribution under the data-generating model is
@@ -28,7 +45,7 @@ $$
 B_x=w_x(q_x-e_x)\left(\frac{d_{1x}}{q_x}+\frac{d_{0x}}{1-q_x}\right).
 $$
 
-Squared prediction loss fixes the magnitude of these outcome errors on the finite support. Flipping their signs leaves the loss unchanged while changing the signed sum of the contributions. The technical note derives sharp bounds under cellwise fixed loss and under fixed total factual loss. It also derives a standardized bound for shared-arm signs and a constant treatment effect. [Technical note](paper/method.md) · [Exact sign checks](validation/shared_sign_bounds.csv)
+The squared outcome errors determine expected factual prediction loss in each cell. Flipping their signs preserves this expectation while changing the signed bias. Observed squared errors can differ because they also depend on the outcome noise. The technical note gives a sharp interval for bias under fixed cellwise magnitudes, the Riesz norm bound at fixed total excess risk, and a sharp standardized bound for shared-arm signs and a constant effect. [Technical note](paper/method.md) · [Exact sign checks](validation/shared_sign_bounds.csv)
 
 ## Validation
 
@@ -42,9 +59,11 @@ All rates use common draws at the same sample size and overlap, so the coincidin
 
 With good overlap at **4,000 observations**, **60.85%** of paired runs meet the declared independent-validation loss tolerances. In that subset, the two prespecified candidates cover **92.63%** and **28.95%**, a **63.68-point** gap with paired Monte Carlo standard error **0.91 points**. Under weak overlap, one of those candidates has zero limiting bias, yet its average score standard error is **0.03174** versus empirical estimator SD **0.05915** across all runs at that sample size. Using the exact first-order variance in the simulation raises its coverage to **94.63%**. [Refit results](validation/refit_summary.csv) · [Perturbation](validation/refit_perturbed.csv) · [Refit figure](validation/refit.png)
 
-Under weak overlap, the feasible U-only interval uses a fold-fitted group propensity for its standard error and keeps the original point estimate. Coverage is **94.93%** using that standard error and **94.67%** when also using the group propensity for the point estimate, compared with **70.68%** for the ordinary interval on the same runs. In a separate seeded benchmark, the empirical sandwich and fold-preserving full-refit bootstrap each cover in **948/1,000** runs. [Propensity comparison](validation/refit_summary.csv) · [Sandwich and bootstrap benchmark](validation/refit_bootstrap.csv)
+Under weak overlap, the feasible U-only interval uses a fold-fitted group propensity for its standard error and keeps the original point estimate. Coverage is **94.93%** using that standard error and **94.67%** when also using the group propensity for the point estimate, compared with **70.68%** for the ordinary interval on the same runs. For an unequal **80/20** split, the separate benchmark finds **939/1,000** hits with the fold-weighted variance correction and **477/1,000** with the ordinary score interval. The benchmark also reports joint hit counts for the empirical sandwich and full-refit bootstrap across overlap, sample size and fold allocation. [Propensity comparison](validation/refit_summary.csv) · [Interval benchmark](validation/refit_bootstrap.csv) · [Joint hit counts](validation/refit_interval_pairs.csv)
 
 In the shared-propensity design, the validation Brier comparison always passes. A separate experiment fits two different propensity models with the same population Brier risk. Among **1,755** pairs passing both validation gates, ordinary intervals cover in **1,669** U-only runs and **0** V-only runs. The Wilson upper bound for the zero count is **0.218%**. [Validation sensitivity](validation/refit_sensitivity.csv) · [Separate propensity experiment](validation/refit_independent_propensity.csv)
+
+In a continuous-covariate experiment with weaker overlap and **4,000** estimation observations, choosing the model with smaller independent validation MSE gives **49.50%** coverage, versus **91.95%** for prespecified U-only on the same draws. Both use ordinary score intervals. A separate finite-support perturbation shows both estimators can be biased even with equal limiting MSE and Brier risk. [Continuous selection results](validation/refit_continuous_selection.csv) · [Equal-risk perturbation](validation/refit_independent_nonzero_bias.csv)
 
 ## Limitations
 

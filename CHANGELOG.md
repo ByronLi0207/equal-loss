@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Centered the fixed simulation variance and tested location invariance at large effects. Corrected the training contribution for unequal folds and validated holdout counts before scoring.
+- Added four-scenario paired interval comparisons, the equal-risk perturbation with two biased candidates, and model selection coverage for continuous covariates.
+- Added an R usage example and group overlap diagnostics. Made refit render failures clear and recoverable, recorded the distinct simulation seeds and linked figure CSV downloads.
+- Named the error patterns in the lead figures, used explicit fonts through the R style, and exposed the overlap and error-rate controls next to the chart.
 - Preserved known residual noise when enumerating scores at large outcome baselines. Clarified the armwise sign bound and the fixed normal-reference width.
 - Reported zero-hit uncertainty and small positive analytic coverage separately. Added regression checks for incomplete browser data and recovery after selecting another slice.
 - Added the foldwise reporting example, a group-propensity comparator, separate Brier fits and a paired sandwich and full-refit bootstrap benchmark.
@@ -15,4 +19,4 @@
 
 - Added the equal-loss fixed-model study with exact score moments and signed-bias bounds.
 - Added paired simulations across overlap, alignment and nuisance-error regimes, plus a separately refitted cross-fitting study.
-- Added a static explorer, reproducible validation tables and package-level tests.
+- Added a static explorer, reproducible validation tables and numerical regression tests.

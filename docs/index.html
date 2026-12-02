@@ -16,8 +16,8 @@
   <nav class="topbar" aria-label="Study navigation">
     <div>
       <a class="name" href="#top">Equal Loss</a>
-      <a href="#method">Method</a>
-      <a href="#validation">Validation</a>
+      <a href="#method">Bias</a>
+      <a href="#validation">Coverage</a>
       <a href="#refit">Refitting</a>
       <a href="#reproduce">Reproduce</a>
     </div>
@@ -25,27 +25,28 @@
   <main>
     <h1>Equal prediction loss and AIPW interval coverage</h1>
     <p class="byline">ByronLi0207 · version 0.1.0 · <time datetime="2026-12-02">2 December 2026</time></p>
-    <p>This simulation of augmented inverse probability weighting (AIPW) fixes outcome prediction loss in every stratum and treatment arm, then changes the signs of the errors.</p>
-    <p>With <strong id="hero-n">4,000</strong> observations, nominal <strong id="hero-nominal">95%</strong> intervals cover the average treatment effect in <strong id="hero-result">95.25% versus 1.00%</strong> of simulations with cancelling and reinforcing errors, respectively.</p>
+    <p>The two outcome models have equal population mean squared prediction error within each stratum and treatment arm. The simulation varies their error signs.</p>
+    <p>At <strong id="hero-n">4,000</strong> observations, nominal <strong id="hero-nominal">95%</strong> intervals cover the true average effect in <strong id="hero-result">95.25% versus 1.00%</strong> of simulations for cancelling and reinforcing errors, respectively.</p>
     <p class="error" id="data-error" role="alert" hidden></p>
     <noscript><p class="error">Enable JavaScript to explore the simulation. The method and reproduction instructions are below.</p></noscript>
 
     <figure class="wide" id="fixed">
-      <div class="controls" aria-label="Coverage figure controls">
+      <div class="controls fixed-controls" aria-label="Coverage figure controls">
         <div class="size-control">
           <label for="sample-size">Sample size</label>
           <input type="range" id="sample-size" min="0" max="5" step="1" value="4" aria-valuetext="4,000 observations">
           <output id="sample-size-value" for="sample-size">4,000</output>
         </div>
+        <div class="scenario-controls">
+          <label>Overlap <select id="overlap"><option value="good">Better</option><option value="weak">Weaker</option></select></label>
+          <label>Error-product rate <select id="rate" aria-describedby="rate-note"><option value="fixed">Fixed errors</option><option value="faster">Faster (n⁻³ᐟ⁴)</option><option value="critical">Critical (n⁻¹ᐟ²)</option><option value="slower">Slower (n⁻¹ᐟ⁴)</option></select></label>
+        </div>
         <details class="comparison-settings">
-          <summary>Overlap, error rates and coverage</summary>
+          <summary>Error pattern and coverage measure</summary>
           <div class="scenario-controls">
-            <label>Overlap <select id="overlap"><option value="good">Better</option><option value="weak">Weaker</option></select></label>
-            <label>Error-product rate <select id="rate" aria-describedby="rate-note"><option value="fixed">Fixed errors</option><option value="faster">Faster (n⁻³ᐟ⁴)</option><option value="critical">Critical (n⁻¹ᐟ²)</option><option value="slower">Slower (n⁻¹ᐟ⁴)</option></select></label>
             <label>Compare <select id="comparison"><option value="reinforcing">Reinforcing errors</option><option value="partial">Partial cancellation</option></select></label>
             <label>Coverage <select id="metric"><option value="coverage">Wald simulation</option><option value="normal_coverage">Normal approximation</option><option value="centered_coverage">Oracle recentering</option></select></label>
           </div>
-          <p class="details-note" id="rate-note">Each nuisance error separately scales as n⁻³ᐟ⁸, n⁻¹ᐟ⁴ or n⁻¹ᐟ⁸ in the faster, critical or slower case.</p>
         </details>
       </div>
       <p class="error" id="fixed-error" role="alert" hidden></p>
@@ -61,12 +62,12 @@
           <p class="paired-note" id="pair-readout"></p>
         </div>
       </div>
-      <figcaption>Figure 1. At each sample size the two curves have equal population prediction losses. The dashed line marks nominal coverage of the target effect, <span id="hero-truth">1.000</span>. Source <code>validation/fixed_coverage.csv</code> and <code>validation/fixed_pairs.csv</code>.</figcaption>
+      <figcaption>Figure 1. At each sample size the two curves have equal population prediction losses. The dashed line marks nominal coverage of the target effect, <span id="hero-truth">1.000</span>. <a id="download-fixed" download="fixed_coverage.csv">Coverage CSV</a> · <a id="download-paired" download="fixed_pairs.csv">Paired coverage CSV</a></figcaption>
     </figure>
 
     <section aria-labelledby="method">
-      <h2 id="method">Method</h2>
-      <p>Let <i>m</i><sub>a</sub>(<i>x</i>) be the true outcome mean under treatment <i>a</i>, <i>g</i><sub>a</sub>(<i>x</i>) the working outcome mean, and <i>e</i><sub>x</sub> and <i>q</i><sub>x</sub> the true and working treatment propensities. The target is the population average treatment effect, E[<i>m</i><sub>1</sub>(<i>X</i>) − <i>m</i><sub>0</sub>(<i>X</i>)]. For an observation (<i>X</i>, <i>A</i>, <i>Y</i>), the AIPW score is</p>
+      <h2 id="method">How the errors add or cancel</h2>
+      <p>Let <i>m</i><sub>a</sub>(<i>x</i>) be the true outcome mean under treatment <i>a</i>, <i>g</i><sub>a</sub>(<i>x</i>) the working outcome mean, and <i>e</i><sub>x</sub> and <i>q</i><sub>x</sub> the true and working treatment propensities. The target is the population average treatment effect, E[<i>m</i><sub>1</sub>(<i>X</i>) − <i>m</i><sub>0</sub>(<i>X</i>)]. For an observation (<i>X</i>, <i>A</i>, <i>Y</i>), the augmented inverse probability weighting (AIPW) score is</p>
       <div class="equation">
         <math display="block" aria-label="AIPW score">
           <mi>ψ</mi><mo>=</mo><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>−</mo><msub><mi>g</mi><mn>0</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>+</mo>
@@ -82,7 +83,7 @@
           <mfrac><msub><mi>d</mi><mrow><mn>0</mn><mi>x</mi></mrow></msub><mrow><mn>1</mn><mo>−</mo><msub><mi>q</mi><mi>x</mi></msub></mrow></mfrac><mo>)</mo><mo>.</mo>
         </math>
       </div>
-      <p>Squared prediction loss fixes <i>d</i><sub>ax</sub><sup>2</sup> in each cell. When both arm-specific signs can vary independently, the sharp absolute bias bound sums <i>w</i><sub>x</sub>|<i>q</i><sub>x</sub> − <i>e</i><sub>x</sub>| times (|<i>d</i><sub>1x</sub>|/<i>q</i><sub>x</sub> + |<i>d</i><sub>0x</sub>|/(1 − <i>q</i><sub>x</sub>)) over strata. The bound is attained by aligning both arm errors with the sign of the propensity error in every stratum.</p>
+      <p>Within each observed treatment arm and stratum, population prediction MSE is the conditional outcome variance plus <i>d</i><sub>ax</sub><sup>2</sup>. When both arm-specific signs can vary independently, the sharp absolute bias bound sums <i>w</i><sub>x</sub>|<i>q</i><sub>x</sub> − <i>e</i><sub>x</sub>| times (|<i>d</i><sub>1x</sub>|/<i>q</i><sub>x</sub> + |<i>d</i><sub>0x</sub>|/(1 − <i>q</i><sub>x</sub>)) over strata. The bound is attained by aligning both arm errors with the sign of the propensity error in every stratum.</p>
       <p>The Wald interval is ψ̄ ± <i>z</i><sub>.975</sub> <i>s</i><sub>ψ</sub> / √<i>n</i>, with <i>s</i><sub>ψ</sub> the sample standard deviation of the scores. The normal reference uses a normal sampling distribution centered at the true effect plus <i>B</i>, with variance σ<sub>ψ</sub><sup>2</sup> / <i>n</i> and fixed interval half-width <i>z</i><sub>.975</sub> σ<sub>ψ</sub> / √<i>n</i>. Here σ<sub>ψ</sub> is the population standard deviation of the scores.</p>
       <div class="equation">
         <math display="block" aria-label="Normal-reference coverage">
@@ -91,10 +92,11 @@
         </math>
       </div>
       <p>Here Φ is the standard normal cumulative distribution function. Oracle recentering uses the simulated intervals with <i>B</i> subtracted from each endpoint.</p>
+      <p id="rate-note">The error-product rate varies with sample size. Each nuisance error separately scales as n⁻³ᐟ⁸, n⁻¹ᐟ⁴ or n⁻¹ᐟ⁸ in the faster, critical or slower case.</p>
     </section>
 
     <section aria-labelledby="validation">
-      <h2 id="validation">Validation against exact enumeration</h2>
+      <h2 id="validation">From stratum bias to interval coverage</h2>
       <p>The finite-support enumeration checks exact moments and bias bounds. The paired coverage comparison uses the same draws for each error pattern. Its Monte Carlo standard error is the sample standard deviation of within-draw differences in coverage indicators divided by the square root of the number of draws.</p>
       <h3 id="bias-title">Signed stratum contributions</h3>
       <figure class="bias-figure" aria-labelledby="bias-title">
@@ -106,7 +108,7 @@
           <ul id="strata" class="strata" aria-label="Stratum bias contributions"></ul>
           <p class="readout" aria-live="polite">Total AIPW bias <strong id="bias-total">—</strong>. <span id="bias-explanation"></span></p>
         </div>
-        <figcaption>Figure 2. Exact contributions to the signed bias in outcome units at the settings selected in Figure 1. Source <code>validation/fixed_strata.csv</code>.</figcaption>
+        <figcaption>Figure 2. Exact contributions to the signed bias in outcome units at the settings selected in Figure 1. <a id="download-strata" download="fixed_strata.csv">Stratum bias CSV</a></figcaption>
       </figure>
       <h3 id="precision">Bias, dispersion and interval coverage</h3>
       <p id="precision-description">At 4,000 observations with better overlap and fixed errors, both models have population outcome MSE <span id="hero-mse">1.1225</span> and propensity Brier score <span id="hero-brier">0.1642</span>. Standardized bias expresses the exact bias in standard errors under the fixed score distribution. The empirical standard deviation and mean estimated standard error compare the sampling dispersion with the spread used in the intervals.</p>
@@ -118,28 +120,30 @@
         </table>
         <p class="table-note" id="precision-zero-note" hidden>Zero-hit bounds use the two-sided 95% Wilson interval. The plug-in Monte Carlo standard error is omitted at zero hits.</p>
       </div>
-      <p><button type="button" class="text-button" id="download-fixed">Download fixed-model results</button></p>
-
       <h3 id="refit">Coverage after refitting</h3>
       <p id="refit-description">Each arm-specific outcome regression uses either the treatment predictor U or the outcome-only predictor V. Both candidates fit a constant propensity, while the correctly specified benchmark fits both covariates. The estimated first-order and oracle standard errors retain the original U-only point estimate. The former uses a fitted propensity within U groups for variance, and the latter uses the simulation truth. The fitted q(U) comparison uses that propensity for both the point estimate and standard error.</p>
       <div class="controls" aria-label="Refitted scenario controls">
         <label>Overlap <select id="refit-overlap"><option value="good">Better</option><option value="weak">Weaker</option></select></label>
         <label>Sample size <select id="refit-n"></select></label>
       </div>
-      <p id="refit-ties" class="readout" aria-live="polite"></p>
-      <div class="table-scroll">
-        <table class="results-table refit-table" aria-describedby="refit-description refit-tolerance refit-missing">
-          <caption>Table 2. Refitted models using a separate validation sample.</caption>
-          <thead><tr><th scope="col">Measure</th><th scope="col">All replicates</th><th scope="col">Near ties</th></tr></thead>
-          <tbody id="refit-rows"></tbody>
-        </table>
+      <p class="error" id="refit-error" role="alert" hidden></p>
+      <div id="refit-results" hidden>
+        <p id="refit-ties" class="readout" aria-live="polite"></p>
+        <div class="table-scroll">
+          <table class="results-table refit-table" aria-describedby="refit-description refit-tolerance refit-missing">
+            <caption id="refit-caption"></caption>
+            <thead><tr><th scope="col">Measure</th><th scope="col">All replicates</th><th scope="col">Near ties</th></tr></thead>
+            <tbody id="refit-rows"></tbody>
+          </table>
+        </div>
+        <p id="refit-tolerance"></p>
+        <p class="table-note" id="refit-missing">An em dash marks an undefined statistic when the corresponding subset has too few repetitions. A zero-hit upper bound is from the two-sided 95% Wilson interval for simulated coverage.</p>
+        <p class="table-note">The selection rule uses the candidate with smaller validation MSE, choosing U-only when the two losses are exactly equal. It reports coverage of the selected candidate’s original Wald interval.</p>
       </div>
-      <p id="refit-tolerance"></p>
-      <p class="table-note" id="refit-missing">An em dash marks an undefined statistic when the corresponding subset has too few repetitions. A zero-hit upper bound is from the two-sided 95% Wilson interval for simulated coverage.</p>
-      <p class="table-note">The selection rule uses the candidate with smaller validation MSE, choosing U-only when the two losses are exactly equal. It reports coverage of the selected candidate’s original Wald interval.</p>
-      <p><button type="button" class="text-button" id="download-refit">Download refitted-model results</button></p>
+      <p><a id="download-refit" download="refit_summary.csv">Download refitted-model results</a></p>
       <details id="refit-sensitivity" hidden>
         <summary>Near-tie frequency by validation sample size and tolerance</summary>
+        <p class="details-note" id="sensitivity-draws"></p>
         <div class="table-scroll">
           <table class="results-table refit-table">
             <caption id="sensitivity-caption"></caption>
@@ -147,7 +151,7 @@
             <tbody id="sensitivity-rows"></tbody>
           </table>
         </div>
-        <p><button type="button" class="text-button" id="download-sensitivity">Download near-tie sensitivity results</button></p>
+        <p><a id="download-sensitivity" download="refit_sensitivity.csv">Download near-tie sensitivity results</a></p>
       </details>
       <details id="refit-independent" hidden>
         <summary>Separately fitted propensities and both validation losses</summary>
@@ -160,7 +164,7 @@
             <tbody id="independent-rows"></tbody>
           </table>
         </div>
-        <p><button type="button" class="text-button" id="download-independent">Download separate propensity results</button></p>
+        <p><a id="download-independent" download="refit_independent_propensity.csv">Download separate propensity results</a></p>
       </details>
     </section>
 
@@ -173,11 +177,7 @@
       <h2 id="reproduce">Reproduce</h2>
       <p>From the project root, use the versions in <code>environment.lock</code>. The command generates the synthetic inputs, tables, figures and browser data, then runs the tests and browser parity checks.</p>
       <pre><code>make all</code></pre>
-      <ul class="downloads">
-        <li><button type="button" class="text-button" id="download-paired">Download paired coverage results</button></li>
-        <li><button type="button" class="text-button" id="download-strata">Download stratum contributions</button></li>
-        <li><a href="study-data.js" download>Download embedded study data</a></li>
-      </ul>
+      <p><a href="study-data.js" download>Download embedded study data</a></p>
     </section>
 
     <section aria-labelledby="references">

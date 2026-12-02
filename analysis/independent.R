@@ -148,8 +148,13 @@ write_reporting_example <- function(validation) {
   z <- stats::qnorm((1 + design$coverage_level) / 2)
   rows <- lapply(c("u", "v"), function(candidate) {
     value <- function(name) sample[[paste(name, candidate, sep = "_")]]
+    value_u <- function(name) if (candidate == "u") value(name) else NA_real_
     estimate <- value("estimate")
     se <- value("se")
+    estimate_feasible <- value_u("estimate")
+    se_feasible <- value_u("se_feasible")
+    estimate_group_propensity <- value_u("estimate_group_propensity")
+    se_group_propensity <- value_u("se_group_propensity")
     data.frame(candidate, seed, replicate_index = index, overlap = design$overlap,
                n, validation_n = holdout, truth = design$tau,
                mse_tolerance = design$mse_tolerance, brier_tolerance = design$brier_tolerance,
@@ -158,7 +163,18 @@ write_reporting_example <- function(validation) {
                estimate_fold_one = value("estimate_fold_one"), estimate_fold_two = value("estimate_fold_two"),
                q_min_fold_one = value("q_min_fold_one"), q_max_fold_one = value("q_max_fold_one"),
                q_min_fold_two = value("q_min_fold_two"), q_max_fold_two = value("q_max_fold_two"),
-               coverage = value("coverage"))
+               coverage = value("coverage"),
+               true_propensity_min = min(design$cells$e), true_propensity_max = max(design$cells$e),
+               q_min_fold_one_group_propensity = value_u("q_min_fold_one_group_propensity"),
+               q_max_fold_one_group_propensity = value_u("q_max_fold_one_group_propensity"),
+               q_min_fold_two_group_propensity = value_u("q_min_fold_two_group_propensity"),
+               q_max_fold_two_group_propensity = value_u("q_max_fold_two_group_propensity"),
+               estimate_feasible, se_feasible,
+               lower_feasible = estimate_feasible - z * se_feasible,
+               upper_feasible = estimate_feasible + z * se_feasible,
+               estimate_group_propensity, se_group_propensity,
+               lower_group_propensity = estimate_group_propensity - z * se_group_propensity,
+               upper_group_propensity = estimate_group_propensity + z * se_group_propensity)
   })
-  utils::write.csv(do.call(rbind, rows), file.path(validation, "reporting_example.csv"), row.names = FALSE)
+  utils::write.csv(do.call(rbind, rows), file.path(validation, "reporting_example.csv"), row.names = FALSE, na = "")
 }

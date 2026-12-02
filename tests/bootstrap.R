@@ -54,3 +54,21 @@ influence <- vapply(seq_along(probability), function(j) {
 }, numeric(1))
 expected_se <- sqrt(sum(probability * influence^2) / n)
 stopifnot(abs(refit_sandwich_se(matrix(counts), design) - expected_se) < 1e-9)
+
+# Unequal folds contribute different training weights to the original estimator.
+fit_at_counts <- refit_fit(matrix(counts), design, "u")
+fit_at_counts$q[] <- sum(counts * design$atoms$a) / n
+ordinary <- drop(refit_atom_scores(design$atoms, fit_at_counts)$score)
+ordinary <- ordinary - sum(probability * ordinary)
+share <- 0.8
+first <- ordinary + (1 - share) / share * (influence - ordinary)
+second <- ordinary + share / (1 - share) * (influence - ordinary)
+expected_unequal <- sqrt(sum(probability * (share * first^2 + (1 - share) * second^2)) / n)
+stopifnot(abs(refit_sandwich_se(matrix(counts), design, share) - expected_unequal) < 1e-9)
+
+first <- c(TRUE, TRUE, TRUE, FALSE, FALSE)
+second <- c(TRUE, TRUE, FALSE, TRUE, FALSE)
+pair <- refit_interval_pair(first, second)
+stopifnot(pair$both == 2L, pair$first_only == 1L, pair$second_only == 1L, pair$neither == 1L,
+          pair$discordant == 2L, pair$coverage_diff == 0,
+          abs(pair$paired_mcse - stats::sd(first - second) / sqrt(length(first))) < 1e-14)

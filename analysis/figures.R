@@ -1,42 +1,6 @@
-# Editorial chart layout in base R, using the supplied white-page figure style.
-figure_ink <- "#2a2a2a"
-figure_dek <- "#565656"
-figure_note <- "#656565"
-figure_grid <- "#dedede"
-figure_blue <- "#006699"
-figure_gray <- "#777777"
-figure_light <- "#b3b3b3"
-figure_credit <- "ByronLi0207/equal-loss"
-
-figure_text <- function(x, y, label, size = 1, color = figure_ink, font = 1, adj = c(0, 0.5)) {
-  graphics::text(x, y, label, cex = size, col = color, font = font, adj = adj, xpd = NA)
-}
-
+# Study charts using the shared white-page layout in R/figure_style.R.
 coverage_percent <- function(value) sprintf("%.2f%%", 100 * value)
 figure_count <- function(value) format(value, big.mark = ",", trim = TRUE)
-
-with_figure <- function(path, height, title, subtitle, note, source, draw) {
-  device <- if (Sys.info()[["sysname"]] == "Darwin") "quartz" else "cairo"
-  grDevices::png(path, width = 1600, height = height, res = 144, pointsize = 12,
-                 type = device, bg = "white")
-  on.exit(grDevices::dev.off())
-  graphics::par(family = "sans", mar = rep(0, 4), xaxs = "i", yaxs = "i", bg = "white")
-  graphics::plot.new()
-  graphics::plot.window(xlim = c(0, 1), ylim = c(0, 1))
-  graphics::segments(0.07, 0.957, 0.93, 0.957, col = figure_ink, lwd = 0.8)
-  for (i in seq_along(title)) {
-    figure_text(0.07, 0.927 - (i - 1) * 61 / height, title[i], 2.24, font = 2, adj = c(0, 1))
-  }
-  for (i in seq_along(subtitle)) {
-    figure_text(0.07, 0.927 - (length(title) * 61 + 12 + (i - 1) * 31) / height,
-                subtitle[i], 1.12, figure_dek, font = 3, adj = c(0, 1))
-  }
-  draw()
-  figure_text(0.07, 0.027 + 94 / height, paste("Note:", note), 0.95, figure_note, adj = c(0, 1))
-  figure_text(0.07, 0.027 + 66 / height, paste("Source:", source), 0.95, figure_note, adj = c(0, 1))
-  figure_text(0.07, 0.027 + 32 / height, figure_credit, 0.88, font = 2, adj = c(0, 1))
-  graphics::segments(0.07, 0.027, 0.93, 0.027, col = figure_ink, lwd = 0.8)
-}
 
 series_plot <- function(sizes, nominal, left, right, bottom, top, tick_sizes = sizes,
                         tick_levels = c(0, 0.25, 0.50, 0.75, 1), tick_size = 0.86) {
@@ -90,12 +54,11 @@ make_figures <- function(validation, figures) {
   focal <- fixed[same_design & fixed$n == focus_n, ]
   focal <- focal[match(patterns, focal$alignment), ]
   focus_pair <- subset(pairs, overlap == "good" & rate == "fixed" & n == focus_n & comparison == "reinforcing")
-  title <- c("At equal prediction loss, AIPW coverage",
-             sprintf("was %s versus %s.", coverage_percent(focal$coverage[1L]), coverage_percent(focal$coverage[3L])))
-  subtitle <- c(sprintf("Share of %s paired runs per size in which the nominal %.0f%% interval covered the true effect.",
-                        figure_count(focal$replicates[1L]), 100 * nominal),
-                sprintf("Fixed nuisance models with better overlap. Labels mark coverage at %s observations.",
-                        figure_count(focus_n)))
+  title <- c(sprintf("Coverage was %s with cancelling errors", coverage_percent(focal$coverage[1L])),
+             sprintf("and %s with reinforcing errors.", coverage_percent(focal$coverage[3L])))
+  subtitle <- c("Fixed working models have equal expected prediction losses.",
+                sprintf("Better overlap, %s paired runs per size, nominal %.0f%% AIPW intervals.",
+                        figure_count(focal$replicates[1L]), 100 * nominal))
   note <- sprintf("The paired gap at %s observations was %.2f percentage points (Monte Carlo SE %.2f points).",
                   figure_count(focus_n), 100 * focus_pair$coverage_diff, 100 * focus_pair$paired_mcse)
   fixed_sources <- "validation/fixed_coverage.csv and validation/fixed_pairs.csv."
@@ -116,29 +79,31 @@ make_figures <- function(validation, figures) {
     figure_text(0.51, 0.186, "Observations per simulation", 0.93, figure_dek, adj = c(0.5, 0.5))
   })
 
-  cover_subtitle <- c(sprintf("Share of %s paired runs in which the nominal %.0f%% AIPW interval covered the true effect.",
-                              figure_count(focal$replicates[1L]), 100 * nominal),
-                     sprintf("Fixed nuisance models with better overlap and %s observations in each run.",
-                             figure_count(focus_n)))
+  cover_subtitle <- c("Equal expected prediction losses. Better overlap and fixed working models.",
+                      sprintf("Nominal %.0f%% AIPW intervals across %s paired runs of %s observations.",
+                              100 * nominal, figure_count(focal$replicates[1L]), figure_count(focus_n)))
   with_figure(file.path(figures, "cover.png"), 1200, title, cover_subtitle, note, fixed_sources, function() {
-    limits <- c(0.278, 0.871)
+    limits <- c(0.246, 0.827)
     x <- function(rate) limits[1L] + rate * diff(limits)
     ticks <- c(0, 0.25, 0.50, 0.75, 1)
+    chart_bottom <- 0.28
+    chart_top <- 0.65
     for (value in ticks) {
-      graphics::segments(x(value), 0.245, x(value), 0.680, col = figure_grid, lty = 3, lwd = 0.8)
-      figure_text(x(value), 0.215, sprintf("%.0f%%", 100 * value), 1.1, figure_note, adj = c(0.5, 0.5))
+      graphics::segments(x(value), chart_bottom, x(value), chart_top, col = figure_grid, lty = 3, lwd = 0.8)
+      figure_text(x(value), 0.253, sprintf("%.0f%%", 100 * value), 1.12, figure_note, adj = c(0.5, 0.5))
     }
-    graphics::segments(x(nominal), 0.245, x(nominal), 0.680, col = figure_dek, lty = 2, lwd = 1.05)
-    figure_text(x(nominal) - 0.009, 0.676, sprintf("Nominal coverage, %.0f%%", 100 * nominal),
-                1.01, figure_dek, adj = c(1, 0.5))
+    figure_text(x(nominal), 0.677, sprintf("Nominal %.0f%%", 100 * nominal),
+                1.12, figure_dek, adj = c(0.5, 0.5))
     for (i in c(1L, 3L)) {
-      center <- if (i == 1L) 0.550 else 0.381
+      center <- if (i == 1L) 0.53 else 0.40
       end <- x(focal$coverage[i])
-      graphics::rect(x(0), center - 0.050, end, center + 0.050, col = c(figure_light, figure_ink, figure_blue)[i], border = NA)
-      figure_text(x(0) - 0.011, center, paste(pattern_labels[i], "errors"), 1.12, adj = c(1, 0.5))
-      figure_text(end + 0.011, center, coverage_percent(focal$coverage[i]), 1.18)
+      fill <- if (i == 1L) figure_light else figure_blue
+      graphics::rect(x(0), center - 0.051, end, center + 0.051, col = fill, border = NA)
+      figure_text(x(0) - 0.014, center, pattern_labels[i], 1.38, adj = c(1, 0.5))
+      figure_text(end + 0.016, center, coverage_percent(focal$coverage[i]), 1.47, font = 2)
     }
-  })
+    graphics::segments(x(nominal), chart_bottom, x(nominal), chart_top, col = figure_dek, lty = 2, lwd = 1.05)
+  }, title_size = 2.55)
 
   slow_end <- subset(fixed, n == max(sizes) & rate == "slower" & alignment == "reinforcing")
   slower_values <- slow_end$coverage[match(c("good", "weak"), slow_end$overlap)]

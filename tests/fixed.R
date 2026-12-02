@@ -123,6 +123,26 @@ error_mentions(factual_mse_bias_bound(1, 0, .5, .04), "interior")
 if (file.exists("analysis/fixed_study.R")) {
   source("R/diagnostics.R")
   source("analysis/fixed_study.R")
+
+  # Match expanded observations and keep the same intervals under large ATE shifts.
+  set.seed(46L)
+  z <- stats::qnorm(.975)
+  count_panel <- stats::rmultinom(60L, 250L, m2$atoms$weight)
+  reference <- fixed_replicates(250L, count_panel, m2, z)
+  sample_se <- apply(count_panel, 2L, function(counts) stats::sd(rep(m2$atoms$score, counts)) / sqrt(250))
+  near(reference$summary$mean_se, mean(sample_se))
+  stopifnot(any(reference$covered), any(!reference$covered))
+  for (location in c(1e8, 1e9)) {
+    shifted_moment <- fixed_moments(transform(reinforcing, m1 = m1 + location))
+    shifted <- fixed_replicates(250L, count_panel, shifted_moment, z)
+    near(shifted$summary$mean_se, mean(sample_se))
+    near(shifted_moment$variance, m2$variance)
+    near(shifted_moment$conditional_variance, m2$conditional_variance)
+    near(shifted$summary$empirical_sd, reference$summary$empirical_sd)
+    near(shifted$summary$mc_bias, reference$summary$mc_bias)
+    stopifnot(identical(shifted$covered, reference$covered), identical(shifted$centered, reference$centered))
+  }
+
   out_dir <- tempfile("fixed-study-")
   study <- run_fixed_study(out_dir, replicates = 20L, seed = 45L, sample_sizes = c(250L, 500L))
   stopifnot(file.exists(file.path(out_dir, "fixed_coverage.csv")),

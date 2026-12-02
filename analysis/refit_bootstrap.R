@@ -17,11 +17,17 @@ refit_bootstrap_estimates <- function(fold_one, fold_two, design, replicates) {
 
 # Plug the empirical law into the U-only influence function. The full-sample
 # arm means and unsmoothed group propensities solve the empirical equations.
-refit_sandwich_se <- function(counts, design) {
+refit_sandwich_se <- function(counts, design, first_fold_share = 0.5) {
   cells <- design$cells
   atoms <- design$atoms
   fit <- refit_fit(counts, design, "u")
   if (any(fit$fallback)) stop("The sandwich comparison requires both arms in each U group.")
+  n <- colSums(counts)
+  if (first_fold_share != 0.5) {
+    pooled_q <- colSums(counts[atoms$a == 1L, , drop = FALSE]) / n
+    fit$q[] <- rep(pooled_q, each = nrow(cells))
+    pooled_score <- refit_atom_scores(atoms, fit)$score
+  }
   for (group in unique(cells$u)) {
     member <- atoms$u == group
     treated <- colSums(counts[member & atoms$a == 1L, , drop = FALSE])
@@ -30,23 +36,35 @@ refit_sandwich_se <- function(counts, design) {
     fit$q[rows, ] <- rep(treated / total, each = sum(rows))
   }
   score <- refit_atom_scores(atoms, fit)$score
-  n <- colSums(counts)
-  center <- colSums(counts * score) / n
-  influence <- sweep(score, 2L, center)
-  sqrt(colSums(counts * influence^2)) / n
+  sum_squares <- function(x) {
+    influence <- sweep(x, 2L, colSums(counts * x) / n)
+    colSums(counts * influence^2)
+  }
+  squared <- sum_squares(score)
+  if (first_fold_share != 0.5) {
+    # The cross term cancels after weighting the two folds by their shares.
+    imbalance <- (1 - 2 * first_fold_share)^2 / (first_fold_share * (1 - first_fold_share))
+    squared <- squared + imbalance * sum_squares(score - pooled_score)
+  }
+  sqrt(squared) / n
 }
 
-run_refit_bootstrap <- function(validation) {
-  seed <- 20261207L
-  n <- 4000L
-  replicates <- 1000L
-  bootstrap_reps <- 399L
-  design <- refit_design("weak")
+refit_interval_pair <- function(first, second) {
+  difference <- first - second
+  count <- length(difference)
+  data.frame(both = sum(first & second), first_only = sum(first & !second),
+             second_only = sum(!first & second), neither = sum(!first & !second),
+             discordant = sum(first != second), coverage_diff = if (count > 0L) mean(difference) else NA_real_,
+             paired_mcse = if (count > 1L) stats::sd(difference) / sqrt(count) else NA_real_)
+}
+
+refit_bootstrap_scenario <- function(overlap, n, first_n, seed, replicates, bootstrap_reps) {
+  design <- refit_design(overlap)
   population <- subset(refit_population(design), candidate == "u")
   probability <- design$atoms$probability
   set.seed(seed)
-  fold_one <- stats::rmultinom(replicates, n / 2L, probability)
-  fold_two <- stats::rmultinom(replicates, n / 2L, probability)
+  fold_one <- stats::rmultinom(replicates, first_n, probability)
+  fold_two <- stats::rmultinom(replicates, n - first_n, probability)
   # This comparison uses the prespecified U-only fit, without any validation selection.
   original <- refit_evaluate(fold_one, fold_two, holdout = NULL, design, "u", population)
   bootstrap_se <- vapply(seq_len(replicates), function(i) {
@@ -54,14 +72,19 @@ run_refit_bootstrap <- function(validation) {
     stats::sd(estimates)
   }, numeric(1))
   z <- stats::qnorm((1 + design$coverage_level) / 2)
+  first_fold_share <- first_n / n
   se <- list(score = original$se, feasible = original$se_feasible,
-             sandwich = refit_sandwich_se(fold_one + fold_two, design), bootstrap = bootstrap_se)
+             sandwich = refit_sandwich_se(fold_one + fold_two, design, first_fold_share),
+             bootstrap = bootstrap_se)
+  hits <- lapply(se, function(standard_error) abs(original$estimate - design$tau) <= z * standard_error)
+  config <- data.frame(seed, overlap, n, first_fold_n = first_n, second_fold_n = n - first_n,
+                       replicates, bootstrap_reps)
   rows <- lapply(names(se), function(method) {
     standard_error <- se[[method]]
-    covered <- abs(original$estimate - design$tau) <= z * standard_error
+    covered <- hits[[method]]
     p <- mean(covered)
     paired_difference <- covered - original$coverage
-    data.frame(method, seed, overlap = design$overlap, n, replicates, bootstrap_reps,
+    data.frame(method, config,
                nominal_coverage = design$coverage_level, cover_count = sum(covered), coverage = p,
                coverage_mcse = sqrt(p * (1 - p) / replicates),
                coverage_difference_vs_score = mean(paired_difference),
@@ -69,5 +92,23 @@ run_refit_bootstrap <- function(validation) {
                empirical_estimator_sd = stats::sd(original$estimate), mean_se = mean(standard_error),
                mean_width = 2 * z * mean(standard_error))
   })
-  utils::write.csv(do.call(rbind, rows), file.path(validation, "refit_bootstrap.csv"), row.names = FALSE)
+  pairs <- utils::combn(names(se), 2L, simplify = FALSE, FUN = function(methods) {
+    data.frame(config, first = methods[1L], second = methods[2L],
+               refit_interval_pair(hits[[methods[1L]]], hits[[methods[2L]]]))
+  })
+  list(summary = do.call(rbind, rows), pairs = do.call(rbind, pairs))
+}
+
+run_refit_bootstrap <- function(validation) {
+  scenarios <- data.frame(overlap = c("weak", "good", "weak", "weak"),
+                          n = c(4000L, 4000L, 1000L, 4000L), first_n = c(2000L, 2000L, 500L, 3200L),
+                          seed = c(20261207L, 20261220L, 20261221L, 20261222L))
+  results <- Map(function(overlap, n, first_n, seed) {
+    refit_bootstrap_scenario(overlap, n, first_n, seed, replicates = 1000L, bootstrap_reps = 399L)
+  }, scenarios$overlap, scenarios$n, scenarios$first_n, scenarios$seed)
+  files <- c(summary = "refit_bootstrap.csv", pairs = "refit_interval_pairs.csv")
+  for (field in names(files)) {
+    utils::write.csv(do.call(rbind, lapply(results, `[[`, field)), file.path(validation, files[[field]]),
+                     row.names = FALSE)
+  }
 }

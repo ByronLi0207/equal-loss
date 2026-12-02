@@ -125,9 +125,10 @@ fixed_moments <- function(design) {
   }
   finite_vectors(as.list(design[setdiff(required, "stratum")]))
   bias <- with(design, aipw_stratum_bias(w, e, q, d0, d1))
-  truth <- with(design, sum(w * (m1 - m0)))
+  effect <- with(design, m1 - m0)
+  truth <- sum(design$w * effect)
   envelope <- with(design, sum(aipw_stratum_bias(w, e, q, sign(q - e) * abs(d0), sign(q - e) * abs(d1))))
-  working_contrast <- with(design, (m1 - m0) + (d1 - d0))
+  contrast_from_truth <- effect - truth + (design$d1 - design$d0)
 
   # Directly enumerate the joint support of X, A and independent Rademacher noise.
   support <- expand.grid(index = seq_len(nrow(design)), treatment = 0:1, noise = c(-1, 1))
@@ -136,26 +137,26 @@ fixed_moments <- function(design) {
   arm_mass <- ifelse(a == 1, x$e, 1 - x$e)
   weight <- x$w * arm_mass / 2
   root_weight <- sqrt(x$w) * sqrt(arm_mass) / sqrt(2)
-  # Use the known noise and prediction error before rounding the absolute outcome.
+  # Use the known noise and prediction error before rounding the absolute score.
   residual <- support$noise - ifelse(a == 1, x$d1, x$d0)
-  score <- working_contrast[support$index] + ifelse(a == 1, residual / x$q, -residual / (1 - x$q))
+  score_minus_truth <- contrast_from_truth[support$index] +
+    ifelse(a == 1, residual / x$q, -residual / (1 - x$q))
+  score <- truth + score_minus_truth
   if (any(!is.finite(score))) stop("The AIPW score is outside the finite numeric range.", call. = FALSE)
-  scaled_score <- root_weight * score
-  score_mean <- sum(root_weight * scaled_score)
-  score_variance <- sum((scaled_score - root_weight * score_mean)^2)
+  scaled_score <- root_weight * score_minus_truth
+  mean_from_truth <- sum(root_weight * scaled_score)
+  score_variance <- sum((scaled_score - root_weight * mean_from_truth)^2)
 
   # An independent calculation from arm-conditional means and unit outcome variance.
   root_mass0 <- with(design, sqrt(w) * sqrt(1 - e))
   root_mass1 <- with(design, sqrt(w) * sqrt(e))
-  conditional_mean0 <- with(design, working_contrast + d0 / (1 - q))
-  conditional_mean1 <- with(design, working_contrast - d1 / q)
-  scaled_mean0 <- root_mass0 * conditional_mean0
-  scaled_mean1 <- root_mass1 * conditional_mean1
-  conditional_mean <- sum(root_mass0 * scaled_mean0 + root_mass1 * scaled_mean1)
+  scaled_mean0 <- root_mass0 * with(design, contrast_from_truth + d0 / (1 - q))
+  scaled_mean1 <- root_mass1 * with(design, contrast_from_truth - d1 / q)
+  conditional_mean_from_truth <- sum(root_mass0 * scaled_mean0 + root_mass1 * scaled_mean1)
   # Multiplying by the square root of the arm mass before squaring preserves rare-arm moments.
   conditional_variance <- sum((root_mass0 / (1 - design$q))^2 + (root_mass1 / design$q)^2 +
-                                (scaled_mean0 - root_mass0 * conditional_mean)^2 +
-                                (scaled_mean1 - root_mass1 * conditional_mean)^2)
+                                (scaled_mean0 - root_mass0 * conditional_mean_from_truth)^2 +
+                                (scaled_mean1 - root_mass1 * conditional_mean_from_truth)^2)
   mse <- sum((root_weight * residual)^2)
   brier <- sum(weight * (a - x$q)^2)
   conditional_mse <- with(design, sum(w + (root_mass0 * d0)^2 + (root_mass1 * d1)^2))
@@ -163,10 +164,10 @@ fixed_moments <- function(design) {
   # The stored absolute outcome may round away noise that is still known in this design.
   y <- ifelse(a == 1, x$m1, x$m0) + support$noise
   atoms <- data.frame(stratum = x$stratum, treatment = a, noise = support$noise,
-                      weight = weight, score = score, y = y)
-  list(truth = truth, bias = sum(bias), score_mean = score_mean,
+                      weight = weight, score = score, y = y, score_minus_truth = score_minus_truth)
+  list(truth = truth, bias = sum(bias), score_mean = truth + mean_from_truth,
        score_sd = sqrt(score_variance), variance = score_variance,
-       conditional_mean = conditional_mean, conditional_variance = conditional_variance,
+       conditional_mean = truth + conditional_mean_from_truth, conditional_variance = conditional_variance,
        mse = mse, brier = brier, conditional_mse = conditional_mse,
        conditional_brier = conditional_brier, envelope = envelope,
        stratum_bias = bias, atoms = atoms)

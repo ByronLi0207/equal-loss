@@ -29,15 +29,19 @@ refit_design <- function(overlap = c("good", "weak"),
        brier_tolerance = brier_tolerance, v_scale = v_scale)
 }
 
-refit_independent_design <- function(mse_tolerance = 0.005, brier_tolerance = 0.005) {
+refit_independent_design <- function(mse_tolerance = 0.005, brier_tolerance = 0.005,
+                                     interaction = NULL) {
   design <- refit_design("good", mse_tolerance = mse_tolerance, brier_tolerance = brier_tolerance)
   s <- design$s
   d <- 0.25 - s^2
   within_group_variance <- 1 - s^2 / d
   signed_variance <- 2 * s + 2 * s^3 / d
   v_coefficient <- 0.04
-  interaction <- v_coefficient / s
-  # These coefficients equalize the population factual risks and center the U-only score.
+  if (is.null(interaction)) interaction <- v_coefficient / s
+  if (!is.numeric(interaction) || length(interaction) != 1L || !is.finite(interaction)) {
+    stop("The UV effect modifier must be a finite scalar.")
+  }
+  # Retune the U coefficient to equalize the population factual risks for every interaction.
   u_coefficient <- -v_coefficient - interaction * signed_variance / within_group_variance
   design$overlap <- "independent_propensity"
   design$propensity_by_group <- TRUE
@@ -74,14 +78,22 @@ refit_propensity <- function(counts, design, cell_groups) {
   q
 }
 
+refit_validate_count_matrix <- function(counts, design, label) {
+  valid <- is.matrix(counts) && is.numeric(counts) && nrow(counts) == nrow(design$atoms) &&
+    ncol(counts) >= 1L && all(is.finite(counts)) && all(counts >= 0 & counts == floor(counts))
+  if (valid) {
+    total <- colSums(counts)
+    valid <- all(is.finite(total) & total > 0)
+  }
+  if (!valid) {
+    stop(label, " counts must be a matrix of nonnegative atom counts with nonempty columns.")
+  }
+}
+
 refit_fit <- function(counts, design, candidate = c("u", "v", "correct")) {
   candidate <- match.arg(candidate)
+  refit_validate_count_matrix(counts, design, "Training")
   atoms <- design$atoms
-  if (!is.matrix(counts) || !is.numeric(counts) || nrow(counts) != nrow(atoms) ||
-      ncol(counts) < 1 || any(!is.finite(counts)) || any(counts < 0 | counts != floor(counts)) ||
-      any(colSums(counts) == 0)) {
-    stop("Training counts must be a matrix of nonnegative atom counts with nonempty columns.")
-  }
   cell_groups <- refit_model_groups(design, candidate)
   groups <- cell_groups[atoms$cell]
   arm <- atoms$a
@@ -201,6 +213,11 @@ refit_population <- function(design) {
 refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, population) {
   predict_one <- refit_fit(fold_two, design, candidate)
   predict_two <- refit_fit(fold_one, design, candidate)
+  if (ncol(fold_one) != ncol(fold_two)) stop("Training folds must contain the same number of repetitions.")
+  if (!is.null(holdout)) {
+    refit_validate_count_matrix(holdout, design, "Holdout")
+    if (ncol(holdout) != ncol(fold_one)) stop("Holdout counts must have one column per repetition.")
+  }
   one <- refit_atom_scores(design$atoms, predict_one)
   two <- refit_atom_scores(design$atoms, predict_two)
   n_one <- colSums(fold_one)
@@ -216,6 +233,20 @@ refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, popul
   se <- moments$se
   z <- stats::qnorm((1 + design$coverage_level) / 2)
   error <- estimate - design$tau
+  unbalanced <- n_one != n_two
+  pooled_u <- candidate == "u" && !isTRUE(design$propensity_by_group)
+  oracle_se <- population$if_sd / sqrt(n)
+  oracle_margin <- z * population$if_sd / sqrt(n)
+  if (pooled_u && any(unbalanced)) {
+    # In the pooled U design, the training term is uncorrelated with the population
+    # score: conditional residual variance is constant and the pooled rate is 1/2.
+    # The two folds multiply the training term by their opposite sample-size ratios.
+    training_variance <- population$if_sd^2 - population$score_sd^2
+    imbalance <- (n_one[unbalanced] - n_two[unbalanced])^2 /
+      (n_one[unbalanced] * n_two[unbalanced])
+    oracle_se[unbalanced] <- sqrt((population$if_sd^2 + imbalance * training_variance) / n[unbalanced])
+    oracle_margin[unbalanced] <- z * oracle_se[unbalanced]
+  }
   holdout_loss <- function(name) {
     loss_one <- colSums(holdout * one[[name]])
     loss_two <- colSums(holdout * two[[name]])
@@ -233,8 +264,8 @@ refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, popul
   q_two <- propensity_range(fold_two, predict_two)
   result <- list(estimate = estimate, se = se, width = 2 * z * se,
                  coverage = abs(error) <= z * se,
-                 coverage_if = abs(error) <= z * population$if_sd / sqrt(n),
-                 coverage_centered_if = abs(error - population$bias) <= z * population$if_sd / sqrt(n),
+                 se_if = oracle_se, coverage_if = abs(error) <= oracle_margin,
+                 coverage_centered_if = abs(error - population$bias) <= oracle_margin,
                  fallback = predict_one$fallback | predict_two$fallback,
                  estimate_fold_one = colSums(fold_one * one$score) / n_one,
                  estimate_fold_two = colSums(fold_two * two$score) / n_two,
@@ -246,20 +277,39 @@ refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, popul
   }
   if (candidate == "u") {
     adjusted_moments <- moments
-    if (!isTRUE(design$propensity_by_group)) {
-      # Reuse the fitted U propensity scores for the variance-only correction
-      # and for the comparator that also uses their mean as its point estimate.
+    q_one_group <- q_one
+    q_two_group <- q_two
+    if (pooled_u) {
       predict_one$q <- refit_propensity(fold_two, design, design$cells$u)
       predict_two$q <- refit_propensity(fold_one, design, design$cells$u)
       adjusted_one <- refit_atom_scores(design$atoms, predict_one)$score
       adjusted_two <- refit_atom_scores(design$atoms, predict_two)$score
       adjusted_moments <- score_moments(adjusted_one, adjusted_two)
+      q_one_group <- propensity_range(fold_one, predict_one)
+      q_two_group <- propensity_range(fold_two, predict_two)
     }
     result$se_feasible <- adjusted_moments$se
+    if (pooled_u && any(unbalanced)) {
+      # A fold's training contribution affects the opposite scoring fold. Keep its
+      # multiplier separate from the grouped-propensity point estimator's score.
+      apply_training_weight <- function(score, adjusted, own_n, other_n) {
+        scored <- score[, unbalanced, drop = FALSE]
+        difference <- adjusted[, unbalanced, drop = FALSE] - scored
+        adjusted[, unbalanced] <- scored + sweep(difference, 2L, other_n[unbalanced] / own_n[unbalanced], `*`)
+        adjusted
+      }
+      influence_one <- apply_training_weight(one$score, adjusted_one, n_one, n_two)
+      influence_two <- apply_training_weight(two$score, adjusted_two, n_two, n_one)
+      result$se_feasible <- score_moments(influence_one, influence_two)$se
+    }
     result$coverage_feasible <- abs(error) <= z * result$se_feasible
     result$estimate_group_propensity <- adjusted_moments$mean
     result$se_group_propensity <- adjusted_moments$se
     result$coverage_group_propensity <- abs(adjusted_moments$mean - design$tau) <= z * adjusted_moments$se
+    result$q_min_fold_one_group_propensity <- q_one_group$min
+    result$q_max_fold_one_group_propensity <- q_one_group$max
+    result$q_min_fold_two_group_propensity <- q_two_group$min
+    result$q_max_fold_two_group_propensity <- q_two_group$max
   }
   result
 }
@@ -277,6 +327,7 @@ refit_validate_simulation <- function(n, reps, validation_n) {
 }
 
 refit_draws <- function(design, fold_one, fold_two, holdout, validation_n) {
+  if (is.null(holdout)) stop("Holdout counts are required for validation draws.")
   population <- refit_population(design)
   columns <- lapply(seq_len(nrow(population)), function(i) {
     suffix <- population$candidate[i]

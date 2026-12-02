@@ -20,7 +20,7 @@ for (overlap in c("good", "weak")) {
 
   # Differentiate the population refit functional directly, fitting each model anew.
   atoms <- design$atoms
-  project <- function(probability, candidate) {
+  project <- function(probability, candidate, scoring_probability = probability) {
     groups <- switch(candidate, u = atoms$u, v = atoms$v, correct = atoms$cell)
     estimate <- function(treated) vapply(groups, function(group) {
       subset <- groups == group & atoms$a == treated
@@ -35,7 +35,7 @@ for (overlap in c("good", "weak")) {
     }, numeric(1))
     score <- ifelse(atoms$a == 1, m1 - m0 + (atoms$y - m1) / q,
                     m1 - m0 - (atoms$y - m0) / (1 - q))
-    sum(probability * score)
+    sum(scoring_probability * score)
   }
   probability <- atoms$probability
   for (candidate in result$candidate) {
@@ -49,6 +49,25 @@ for (overlap in c("good", "weak")) {
     close_refit(project(probability, candidate) - 1, row$bias)
     close_refit(sqrt(sum(probability * derivatives^2)), row$if_sd, 1e-8)
   }
+
+  # Perturb one fold law at a time to check the unequal-fold variance independently.
+  fold_sizes <- c(3200L, 800L)
+  weights <- fold_sizes / sum(fold_sizes)
+  two_fold_functional <- function(p_one, p_two) {
+    weights[1] * project(p_two, "u", p_one) + weights[2] * project(p_one, "u", p_two)
+  }
+  derivatives <- apply(atom_shifts, 2, function(direction) {
+    step <- 1e-6
+    plus <- probability + step * direction
+    minus <- probability - step * direction
+    c(two_fold_functional(plus, probability) - two_fold_functional(minus, probability),
+      two_fold_functional(probability, plus) - two_fold_functional(probability, minus)) / (2 * step)
+  })
+  numerical_variance <- sum(rowSums(sweep(derivatives^2, 2L, probability, `*`)) / fold_sizes)
+  one_counts <- matrix(rep(fold_sizes[1] / nrow(atoms), nrow(atoms)))
+  two_counts <- matrix(rep(fold_sizes[2] / nrow(atoms), nrow(atoms)))
+  unequal <- refit_evaluate(one_counts, two_counts, NULL, design, "u", result[1, ])
+  close_refit(sqrt(numerical_variance), unequal$se_if, 1e-8)
 }
 
 # Off calibration, increasing the V signal raises the factual risk of the U-only fit.
@@ -87,7 +106,7 @@ fit_u_by_hand <- function(train, evaluation) {
   residual <- evaluation$y - observed_mean
   list(score = difference + ifelse(evaluation$a == 1, residual / prop, -residual / (1 - prop)),
        fitted_if_score = difference + ifelse(evaluation$a == 1, residual / prop_u, -residual / (1 - prop_u)),
-       q = prop, mse = mean(residual^2), brier = mean((evaluation$a - prop)^2))
+       q = prop, q_u = prop_u, mse = mean(residual^2), brier = mean((evaluation$a - prop)^2))
 }
 hand_first <- fit_u_by_hand(rows(second), rows(first))
 hand_second <- fit_u_by_hand(rows(first), rows(second))
@@ -100,7 +119,13 @@ fit_result <- refit_evaluate(
 close_refit(fit_result$estimate, mean(hand_scores))
 close_refit(fit_result$se, sd(hand_scores) / sqrt(length(hand_scores)))
 hand_feasible_scores <- c(hand_first$fitted_if_score, hand_second$fitted_if_score)
-close_refit(fit_result$se_feasible, sd(hand_feasible_scores) / sqrt(length(hand_feasible_scores)))
+hand_fold_if <- function(hand, own_n, other_n) {
+  hand$score + other_n / own_n * (hand$fitted_if_score - hand$score)
+}
+hand_unequal_if <- c(hand_fold_if(hand_first, sum(first), sum(second)),
+                     hand_fold_if(hand_second, sum(second), sum(first)))
+stopifnot(sum(first) != sum(second))
+close_refit(fit_result$se_feasible, sd(hand_unequal_if) / sqrt(length(hand_unequal_if)))
 close_refit(fit_result$coverage_feasible,
             abs(mean(hand_scores) - design$tau) <= qnorm(.975) * fit_result$se_feasible)
 close_refit(fit_result$estimate_group_propensity, mean(hand_feasible_scores))
@@ -112,11 +137,46 @@ close_refit(fit_result$estimate_fold_one, mean(hand_first$score))
 close_refit(fit_result$estimate_fold_two, mean(hand_second$score))
 close_refit(c(fit_result$q_min_fold_one, fit_result$q_max_fold_one), rep(hand_first$q, 2))
 close_refit(c(fit_result$q_min_fold_two, fit_result$q_max_fold_two), rep(hand_second$q, 2))
+close_refit(c(fit_result$q_min_fold_one_group_propensity, fit_result$q_max_fold_one_group_propensity),
+            range(hand_first$q_u))
+close_refit(c(fit_result$q_min_fold_two_group_propensity, fit_result$q_max_fold_two_group_propensity),
+            range(hand_second$q_u))
 validation_weight <- sum(first) / sum(first + second)
 close_refit(fit_result$mse, validation_weight * hand_valid_first$mse +
               (1 - validation_weight) * hand_valid_second$mse)
 close_refit(fit_result$brier, validation_weight * hand_valid_first$brier +
               (1 - validation_weight) * hand_valid_second$brier)
+
+# The second repetition in a mixed batch has an intentionally uneven 80/20 split.
+one <- cbind(first, first * 4)
+two <- cbind(first, first)
+oracle <- refit_population(design)[1, ]
+mixed <- refit_evaluate(one, two, NULL, design, "u", oracle)
+score_var <- oracle$score_sd^2
+training_var <- oracle$if_sd^2 - score_var
+size_one <- colSums(one)
+size_two <- colSums(two)
+total <- size_one + size_two
+expected_oracle_se <- sqrt((total * score_var +
+                              (size_two^2 / size_one + size_one^2 / size_two) * training_var) / total^2)
+close_refit(mixed$se_if, expected_oracle_se)
+close_refit(mixed$se_feasible[1], mixed$se_group_propensity[1])
+stopifnot(mixed$se_feasible[2] > mixed$se_group_propensity[2])
+stopifnot(is.null(mixed$mse), is.null(mixed$brier))
+
+expect_count_error <- function(one, two, holdout, message) {
+  error <- tryCatch(refit_evaluate(one, two, holdout, design, "u", oracle), error = conditionMessage)
+  stopifnot(is.character(error), grepl(message, error, fixed = TRUE))
+}
+valid <- matrix(first)
+expect_count_error(valid, valid, valid * 0, "Holdout counts")
+expect_count_error(valid, valid, replace(valid, 1, -1), "Holdout counts")
+expect_count_error(valid, valid, replace(valid, 1, NA_real_), "Holdout counts")
+expect_count_error(valid, valid, replace(valid, 1, 0.5), "Holdout counts")
+expect_count_error(valid, valid, cbind(valid, valid), "one column per repetition")
+expect_count_error(valid, valid, valid[-1, , drop = FALSE], "Holdout counts")
+expect_count_error(valid, cbind(valid, valid), NULL, "same number of repetitions")
+expect_count_error(valid, valid * 0, NULL, "Training counts")
 
 # Propensity ranges omit cells with no observations in the scoring fold.
 first_sparse <- first
@@ -205,6 +265,13 @@ close_refit(population$factual_mse, c(rep(1.021295238095238, 2), 1))
 close_refit(population$bias, c(0, -0.188235294117647, 0))
 close_refit(population$score_sd, population$if_sd)
 
+perturbed_independent <- refit_independent_design(interaction = 0.25)
+perturbed_population <- refit_population(perturbed_independent)
+close_refit(independent$atoms$probability, perturbed_independent$atoms$probability)
+close_refit(perturbed_population$brier, c(0.21, 0.21, 0.17))
+close_refit(perturbed_population$factual_mse, c(rep(1.031354761904762, 2), 1))
+close_refit(perturbed_population$bias, c(-0.009523809523810, -0.225770308123249, 0))
+
 independent_atoms <- independent$atoms
 for (variable in c("u", "v")) {
   fit <- refit_fit(matrix(second), independent, variable)
@@ -232,4 +299,4 @@ stopifnot(any(expected_mse_tie), any(!expected_mse_tie), any(expected_brier_tie)
 
 stopifnot(inherits(try(refit_replications(design, n = 1, reps = 1), silent = TRUE), "try-error"),
           inherits(try(refit_design("unknown"), silent = TRUE), "try-error"))
-cat("Refit checks passed: population identities, fitted-propensity comparator, fold diagnostics, dual validation gates, sparse fits, paired MCSE, Wilson limits, and nested sensitivity.\n")
+cat("Refit checks passed: population identities, unequal-fold variance, count validation, fitted propensities, dual validation gates, sparse fits, paired MCSE, Wilson limits, and nested sensitivity.\n")

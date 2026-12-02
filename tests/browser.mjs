@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseCsv, readCsv } from '../scripts/data.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const work = join(repo, '.work');
@@ -93,6 +94,9 @@ function inspectPage() {
   const defaultReadoutClass = byId('coverage-readout').className;
   const settings = document.querySelector('.comparison-settings');
   const settingsInitiallyOpen = settings.open;
+  const scenarioControlsVisible = ['overlap', 'rate'].every(id => (
+    byId(id).checkVisibility() && !byId(id).closest('details:not([open])')
+  ));
   settings.querySelector('summary').click();
   const settingsOpened = settings.open;
   const charts = {};
@@ -133,6 +137,12 @@ function inspectPage() {
   select('overlap', 'good');
   const recoveredFixed = { ...invalidFixed(), readout: text('coverage-readout') };
   missing.normal_coverage = normalValue;
+  const baselineSeedCaption = text('refit-caption');
+  const baselineTieRate = text('refit-ties');
+  const sensitivitySeedNote = text('sensitivity-draws');
+  const sensitivityAtBaseline = [...byId('sensitivity-rows').rows].find(row => (
+    row.cells[0].textContent === '2,000' && row.cells[1].textContent === '0.005'
+  )).cells[2].textContent;
   select('refit-overlap', 'weak');
   const feasibleRefit = text('refit-rows');
   const independent = byId('refit-independent');
@@ -146,11 +156,28 @@ function inspectPage() {
     gates: byId('independent-gates')?.textContent,
     rows: byId('independent-rows')?.textContent,
   };
-  select('refit-n', '8000');
-  const refit = text('refit-rows');
   const rows = globalThis.EQUAL_LOSS_DATA.refit;
   const isWeakEnd = row => row.overlap === 'weak' && row.n === 8000;
   const all = rows.find(row => isWeakEnd(row) && row.subset === 'all');
+  const originalCount = all.cover_count_u;
+  all.cover_count_u = all.reps_subset + 1;
+  select('refit-n', '8000');
+  const refitState = () => ({
+    alert: byId('refit-error')?.textContent,
+    alertRole: byId('refit-error')?.getAttribute('role'),
+    alertHidden: byId('refit-error')?.hidden,
+    rowsVisible: Boolean(byId('refit-rows').getClientRects().length),
+    titleVisible: Boolean(byId('refit-ties').getClientRects().length),
+    title: text('refit-ties'),
+    sensitivityAvailable: !byId('refit-sensitivity').hidden,
+    fixedPlotVisible: Boolean(byId('coverage-plot').getClientRects().length),
+  });
+  const badRefit = refitState();
+  select('refit-overlap', 'good');
+  const recoveredRefit = refitState();
+  all.cover_count_u = originalCount;
+  select('refit-overlap', 'weak');
+  const refit = text('refit-rows');
   const nearTieIndex = rows.findIndex(row => isWeakEnd(row) && row.subset === 'tie');
   const tie = rows[nearTieIndex];
   all.tie_count = 0;
@@ -164,8 +191,9 @@ function inspectPage() {
   const missingTieRows = text('refit-rows');
   return {
     charts, headline, coverageReadout, refit, feasibleRefit, sparseRefit, nearTieCells, missingTieRows, independentRefit,
-    settingsInitiallyOpen, settingsOpened, defaultReadoutClass, dynamicReadoutClass, smallReference, tinyReference,
+    settingsInitiallyOpen, settingsOpened, scenarioControlsVisible, defaultReadoutClass, dynamicReadoutClass, smallReference, tinyReference,
     zeroHits, zeroReadout, missingFixed, corruptFixed, recoveredFixed, pageErrors,
+    badRefit, recoveredRefit, baselineSeedCaption, baselineTieRate, sensitivitySeedNote, sensitivityAtBaseline,
     bodyWidth: document.documentElement.clientWidth,
     scrollWidth: document.documentElement.scrollWidth,
     error: text('data-error'),
@@ -200,11 +228,45 @@ async function inspectChrome(browser) {
   if (!loaded.has(pageLoader)) await load.promise;
   browser.events.off('Page.lifecycleEvent', watchLoad);
 
-  async function evaluate(expression) {
-    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  async function evaluate(expression, userGesture = false) {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', {
+      expression, returnByValue: true, awaitPromise: true, userGesture,
+    });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   }
+
+  const downloadPath = join(scratch, 'downloads');
+  mkdirSync(downloadPath);
+  await browser.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath, eventsEnabled: true });
+  for (const [id, file] of [['download-fixed', 'fixed_coverage.csv'], ['download-paired', 'fixed_pairs.csv'],
+    ['download-strata', 'fixed_strata.csv']]) {
+    const download = Promise.withResolvers();
+    let guid;
+    const onStart = event => {
+      guid = event.guid;
+      if (event.suggestedFilename !== file) download.reject(new Error(`Unexpected download ${event.suggestedFilename}`));
+    };
+    const onProgress = event => {
+      if (event.guid !== guid) return;
+      if (event.state === 'completed') download.resolve();
+      if (event.state === 'canceled') download.reject(new Error(`Chrome canceled ${file}`));
+    };
+    browser.events.on('Browser.downloadWillBegin', onStart);
+    browser.events.on('Browser.downloadProgress', onProgress);
+    assert.equal(await evaluate(`(() => {
+      const link = document.getElementById(${JSON.stringify(id)});
+      if (!link.closest('figcaption') || !link.href.startsWith('blob:')) return null;
+      link.click();
+      return link.download;
+    })()`, true), file);
+    await download.promise;
+    browser.events.off('Browser.downloadWillBegin', onStart);
+    browser.events.off('Browser.downloadProgress', onProgress);
+    const downloaded = parseCsv(readFileSync(join(downloadPath, file), 'utf8'));
+    assert.deepEqual(downloaded, readCsv(join(repo, 'validation', file)));
+  }
+
   const output = await evaluate(`(${inspectPage})()`);
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 850, deviceScaleFactor: 1, mobile: true });
   const mobile = await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -237,8 +299,24 @@ try {
 const { output, mobile, exceptions, product } = audit;
 assert.equal(output.error, '');
 assert.equal(output.headline, '95.25% versus 1.00%');
+assert.deepEqual({
+  scopedAlert: output.badRefit.alertRole === 'alert' && !output.badRefit.alertHidden
+    && /8,000 observations.*weaker overlap/i.test(output.badRefit.alert),
+  noPriorTable: !output.badRefit.rowsVisible && !output.badRefit.titleVisible && output.badRefit.title === '',
+  didRecover: output.recoveredRefit.rowsVisible && output.recoveredRefit.titleVisible && output.recoveredRefit.alertHidden,
+  independentViewAvailable: output.badRefit.sensitivityAvailable && output.badRefit.fixedPlotVisible,
+  noUnhandledError: output.pageErrors.length === 0,
+  overlapAndRateVisible: output.scenarioControlsVisible,
+}, {
+  scopedAlert: true, noPriorTable: true, didRecover: true, independentViewAvailable: true, noUnhandledError: true,
+  overlapAndRateVisible: true,
+}, JSON.stringify(output.badRefit));
 assert.equal(output.settingsInitiallyOpen, false);
 assert.equal(output.settingsOpened, true);
+assert.match(output.baselineSeedCaption, /4,000 observations.*seed 20261203/);
+assert.match(output.baselineTieRate, /60\.85%/);
+assert.match(output.sensitivitySeedNote, /own simulation draws \(seed 20261204\)/);
+assert.match(output.sensitivityAtBaseline, /59\.75%/);
 assert.doesNotMatch(output.coverageReadout, /At 4,000 observations/i);
 assert.match(output.charts.coverage, /Wald difference.*94\.25 pp.*0\.34 pp/);
 assert.match(output.charts.normal_coverage, /Normal.reference difference/i);
@@ -282,4 +360,4 @@ assert.equal(mobile.bodyWidth, 400);
 assert.equal(mobile.bodyWidth, mobile.scrollWidth);
 assert.ok(mobile.plotWidth > 0);
 assert.equal(mobile.plotWidth, mobile.viewBoxWidth);
-console.log(`${product} checked fixed-model coverage, error recovery, refitted coverage and the 400 px layout.`);
+console.log(`${product} checked fixed and refitted coverage, recovery, figure CSV downloads and the 400 px layout.`);

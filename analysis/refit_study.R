@@ -24,6 +24,7 @@ run_refit_study <- function(output_dir = "validation") {
   }
   collect <- function(designs, f, ...) do.call(rbind, lapply(designs, f, ...))
   results <- collect(main_designs, summarize_design, sizes = sample_sizes)
+  results$seed <- seed
   write_result(results, "refit_summary.csv")
 
   all_designs <- c(main_designs, perturbed_designs)
@@ -79,17 +80,47 @@ run_refit_study <- function(output_dir = "validation") {
   independent_design <- refit_independent_design()
   independent <- summarize_design(independent_design, perturbation_n)
   write_result(cbind(seed = independent_seed, independent), "refit_independent_propensity.csv")
-  independent_population <- cbind(
-    shift = independent_design$s, u_coefficient = independent_design$b, v_coefficient = independent_design$c,
-    uv_effect_modifier = independent_design$effect_modifier, noise_sd = 1,
-    propensity_pseudocount_per_arm = 0.5, folds = 2L, nominal_coverage = independent_design$coverage_level,
-    refit_population(independent_design)
-  )
+  independent_population_table <- function(design) {
+    cbind(shift = design$s, u_coefficient = design$b, v_coefficient = design$c,
+          uv_effect_modifier = design$effect_modifier, noise_sd = 1,
+          propensity_pseudocount_per_arm = 0.5, folds = 2L, nominal_coverage = design$coverage_level,
+          refit_population(design))
+  }
+  independent_population <- independent_population_table(independent_design)
   write_result(independent_population, "refit_independent_population.csv")
+
+  interaction_seed <- 20261208L
+  interaction_n <- 40000L
+  interaction_designs <- list(u_centered = independent_design,
+                              both_biased = refit_independent_design(interaction = 0.25))
+  set.seed(interaction_seed)
+  # The treatment and covariate law is shared; only the recorded outcomes change.
+  p <- independent_design$atoms$probability
+  fold_one <- stats::rmultinom(reps, interaction_n / 2L, p)
+  fold_two <- stats::rmultinom(reps, interaction_n / 2L, p)
+  holdout <- stats::rmultinom(reps, validation_n, p)
+  interaction_draws <- lapply(interaction_designs, refit_draws, fold_one, fold_two, holdout, validation_n)
+  paired_u <- with(interaction_draws,
+                   as.numeric(both_biased$coverage_u) - as.numeric(u_centered$coverage_u))
+  interaction <- do.call(rbind, lapply(names(interaction_designs), function(scenario) {
+    design <- interaction_designs[[scenario]]
+    summary <- refit_summarize(interaction_draws[[scenario]], design, interaction_n)
+    # The scenario-specific loss subsets need not contain the same repetitions.
+    compare <- summary$subset == "all" & scenario == "both_biased"
+    cbind(seed = interaction_seed, scenario = scenario, uv_effect_modifier = design$effect_modifier, summary,
+          coverage_u_delta_vs_control = ifelse(compare, mean(paired_u), NA_real_),
+          paired_mcse_u_delta_vs_control = ifelse(compare, stats::sd(paired_u) / sqrt(reps), NA_real_))
+  }))
+  write_result(interaction, "refit_independent_nonzero_bias.csv")
+  interaction_population <- do.call(rbind, lapply(names(interaction_designs), function(scenario) {
+    cbind(scenario = scenario, independent_population_table(interaction_designs[[scenario]]))
+  }))
+  write_result(interaction_population, "refit_independent_nonzero_population.csv")
 
   invisible(list(summary = results, empirical_perturbation = perturbed,
                  population = populations, sensitivity = sensitivity, heterogeneous = heterogeneous,
-                 independent = independent, independent_population = independent_population))
+                 independent = independent, independent_population = independent_population,
+                 interaction = interaction, interaction_population = interaction_population))
 }
 
 if (sys.nframe() == 0L) {

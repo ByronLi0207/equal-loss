@@ -164,8 +164,8 @@
     write('plot-title', `At ${n} observations, coverage is ${baselinePercent} with cancelling errors and ${comparisonPercent} with ${comparisonLabel} errors.`);
     write('plot-desc', `${metrics[state.metric]} for cancelling and ${comparisonLabel} errors by sample size.`);
     const basis = state.metric === 'normal_coverage' ? 'Population score SD and fixed interval width'
-      : `${integers.format(view.paired.replicates)} paired repetitions per sample size`;
-    write('coverage-subtitle', `${metrics[state.metric]} (%) · ${basis}`);
+      : `${integers.format(view.paired.replicates)} paired runs per size`;
+    write('coverage-subtitle', `${metrics[state.metric]} · ${basis}`);
     element('coverage-readout').classList.toggle('visually-hidden', isInitialView());
     element('coverage-readout').replaceChildren(
       create('strong', baselinePercent), ' with cancelling errors and ',
@@ -327,7 +327,10 @@
     const rows = (data.refitSensitivity ?? []).filter(row => row.overlap === overlap.value);
     element('refit-sensitivity').hidden = !rows.length;
     if (!rows.length) return;
-    write('sensitivity-caption', `Table 3. Near ties at ${integers.format(rows[0].n)} estimation observations with ${overlap.selectedOptions[0].textContent.toLowerCase()} overlap.`);
+    const { n, seed } = rows[0];
+    write('sensitivity-caption', `Table 3. Near ties at ${integers.format(n)} estimation observations with ${overlap.selectedOptions[0].textContent.toLowerCase()} overlap.`);
+    write('sensitivity-draws', `This sweep uses its own simulation draws (seed ${seed}) at a fixed estimation sample size. `
+      + 'Near-tie frequencies can differ from Table 2 even when the validation settings coincide.');
     element('sensitivity-rows').replaceChildren(...rows.map(row => {
       const counts = `${integers.format(row.tie_count)} / ${integers.format(row.reps_total)}`;
       const pair = `${formats.percent(row.tie_rate)} (${counts})`;
@@ -358,43 +361,56 @@
 
   function showRefit() {
     showSensitivity();
-    const selection = data.refit.filter(row => (
-      row.overlap === element('refit-overlap').value && row.n === Number(element('refit-n').value)
-    ));
-    const all = selection.find(row => row.subset === 'all');
-    const tie = selection.find(row => row.subset === 'tie');
-    if (!all) {
-      write('refit-ties', 'No refitted experiment is available for this setting.');
+    const overlap = element('refit-overlap');
+    const overlapLabel = overlap.selectedOptions[0].textContent.toLowerCase();
+    const n = Number(element('refit-n').value);
+    const scenario = `${integers.format(n)} observations with ${overlapLabel} overlap`;
+    const error = element('refit-error');
+    const results = element('refit-results');
+    try {
+      const selection = data.refit.filter(row => row?.overlap === overlap.value && row.n === n);
+      const all = selection.find(row => row.subset === 'all');
+      const tie = selection.find(row => row.subset === 'tie');
+      if (!all || all.reps_total < 1 || all.reps_subset !== all.reps_total || (tie && tie.reps_subset !== all.tie_count)) {
+        throw new Error('Incomplete refit slice.');
+      }
+      const { coverage: tieRate } = lab.coverageFromCounts(all.tie_count, all.reps_total);
+      const tieMcse = Math.sqrt(tieRate * (1 - tieRate) / all.reps_total);
+      const hasTies = tie?.reps_subset > 0;
+      const rows = refitFields.map(([label, value]) => resultRow(label, value(all), hasTies ? value(tie) : '—'));
+      const tied = `${integers.format(all.tie_count)} of ${integers.format(all.reps_total)}`;
+      const seed = Number.isSafeInteger(all.seed) ? ` (seed ${all.seed})` : '';
+      write('refit-caption', `Table 2. Refitted coverage at ${scenario}${seed}.`);
+      write('refit-ties', `Near-tied scores in ${tied} replicates (${formats.percent(tieRate)}). `
+        + `Monte Carlo SE ${formats.points(tieMcse)}.`);
+      write('refit-tolerance', `A near tie requires an absolute outcome MSE difference of at most ${all.mse_tolerance} on an independent `
+        + `validation sample of ${integers.format(all.validation_n)} observations. The Brier difference is always zero because the candidates share the same fitted propensity.`);
+      element('refit-rows').replaceChildren(...rows);
+      error.hidden = true;
+      error.textContent = '';
+      results.hidden = false;
+    } catch {
+      results.hidden = true;
+      write('refit-caption', '');
+      write('refit-ties', '');
       write('refit-tolerance', '');
       element('refit-rows').replaceChildren();
-      return;
+      error.hidden = false;
+      error.textContent = `Refitted results are unavailable for ${scenario}. Choose another setting or run make all to regenerate the data.`;
     }
-    const tied = `${integers.format(all.tie_count)} of ${integers.format(all.reps_total)}`;
-    write('refit-ties', `Near-tied scores in ${tied} replicates (${formats.percent(all.tie_rate)}). ` +
-      `Monte Carlo SE ${formats.points(all.tie_mcse)}.`);
-    const hasTies = tie && tie.reps_subset > 0;
-    const rows = refitFields.map(([label, value]) => resultRow(label, value(all), hasTies ? value(tie) : '—'));
-    element('refit-rows').replaceChildren(...rows);
-    write('refit-tolerance', `A near tie requires an absolute outcome MSE difference of at most ${all.mse_tolerance} on an independent ` +
-      `validation sample of ${integers.format(all.validation_n)} observations. The Brier difference is always zero because the candidates share the same fitted propensity.`);
   }
 
-  function download(rows, filename) {
+  function bindDownload(id, rows) {
+    if (!Array.isArray(rows) || !rows.length || rows.some(row => !row || typeof row !== 'object')) return;
     const headers = Object.keys(rows[0]);
-    const quote = text => `"${String(text ?? '').replaceAll('"', '""')}"`;
-    const csv = [headers.join(','), ...rows.map(row => headers.map(key => quote(row[key])).join(','))].join('\n');
-    const address = URL.createObjectURL(new Blob([`${csv}\n`], { type: 'text/csv' }));
-    const anchor = create('a');
-    anchor.href = address;
-    anchor.download = filename;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(address), 1000);
-  }
-
-  function bindDownload(id, rows, filename) {
-    const button = element(id);
-    button.disabled = !rows?.length;
-    if (!button.disabled) button.addEventListener('click', () => download(rows, filename));
+    const encode = value => {
+      if (value == null) return 'NA';
+      if (typeof value === 'number') return String(value);
+      if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+      return `"${String(value).replaceAll('"', '""')}"`;
+    };
+    const csv = [headers.map(encode).join(','), ...rows.map(row => headers.map(key => encode(row[key])).join(','))].join('\n');
+    element(id).href = URL.createObjectURL(new Blob([`${csv}\n`], { type: 'text/csv;charset=utf-8' }));
   }
 
   try {
@@ -425,21 +441,22 @@
     }).observe(element('coverage-plot'));
 
     if (data.refit?.length) {
-      const refitSizes = [...new Set(data.refit.map(row => row.n))].sort((a, b) => a - b);
+      const refitSizes = [...new Set(data.refit.map(row => row?.n).filter(n => Number.isSafeInteger(n) && n > 0))].sort((a, b) => a - b);
       setOptions(element('refit-n'), refitSizes, state.n);
       element('refit-overlap').addEventListener('change', showRefit);
       element('refit-n').addEventListener('change', showRefit);
       showRefit();
     } else {
-      write('refit-ties', 'Refitted results are unavailable. Run make all to regenerate the complete study data.');
+      element('refit-error').hidden = false;
+      write('refit-error', 'Refitted results are unavailable. Run make all to regenerate the complete study data.');
     }
     showIndependentRefit();
-    bindDownload('download-fixed', data.coverage, 'fixed_coverage.csv');
-    bindDownload('download-paired', data.paired, 'fixed_pairs.csv');
-    bindDownload('download-strata', data.strata, 'fixed_strata.csv');
-    bindDownload('download-refit', data.refit, 'refit_summary.csv');
-    bindDownload('download-sensitivity', data.refitSensitivity, 'refit_sensitivity.csv');
-    bindDownload('download-independent', data.refitIndependentPropensity, 'refit_independent_propensity.csv');
+    bindDownload('download-fixed', data.coverage);
+    bindDownload('download-paired', data.paired);
+    bindDownload('download-strata', data.strata);
+    bindDownload('download-refit', data.refit);
+    bindDownload('download-sensitivity', data.refitSensitivity);
+    bindDownload('download-independent', data.refitIndependentPropensity);
   } catch (error) {
     element('data-error').hidden = false;
     element('data-error').textContent = error.message;
