@@ -1,7 +1,7 @@
 # Editorial chart layout in base R, using the supplied white-page figure style.
 figure_ink <- "#2a2a2a"
 figure_dek <- "#565656"
-figure_note <- "#818181"
+figure_note <- "#656565"
 figure_grid <- "#dedede"
 figure_blue <- "#006699"
 figure_gray <- "#777777"
@@ -32,8 +32,8 @@ with_figure <- function(path, height, title, subtitle, note, source, draw) {
                 subtitle[i], 1.12, figure_dek, font = 3, adj = c(0, 1))
   }
   draw()
-  figure_text(0.07, 0.027 + 94 / height, paste("Note:", note), 0.83, figure_note, adj = c(0, 1))
-  figure_text(0.07, 0.027 + 66 / height, paste("Source:", source), 0.83, figure_note, adj = c(0, 1))
+  figure_text(0.07, 0.027 + 94 / height, paste("Note:", note), 0.95, figure_note, adj = c(0, 1))
+  figure_text(0.07, 0.027 + 66 / height, paste("Source:", source), 0.95, figure_note, adj = c(0, 1))
   figure_text(0.07, 0.027 + 32 / height, figure_credit, 0.88, font = 2, adj = c(0, 1))
   graphics::segments(0.07, 0.027, 0.93, 0.027, col = figure_ink, lwd = 0.8)
 }
@@ -90,8 +90,8 @@ make_figures <- function(validation, figures) {
   focal <- fixed[same_design & fixed$n == focus_n, ]
   focal <- focal[match(patterns, focal$alignment), ]
   focus_pair <- subset(pairs, overlap == "good" & rate == "fixed" & n == focus_n & comparison == "reinforcing")
-  title <- c("With equal prediction loss, AIPW coverage",
-             sprintf("fell from %s to %s.", coverage_percent(focal$coverage[1L]), coverage_percent(focal$coverage[3L])))
+  title <- c("At equal prediction loss, AIPW coverage",
+             sprintf("was %s versus %s.", coverage_percent(focal$coverage[1L]), coverage_percent(focal$coverage[3L])))
   subtitle <- c(sprintf("Share of %s paired runs per size in which the nominal %.0f%% interval covered the true effect.",
                         figure_count(focal$replicates[1L]), 100 * nominal),
                 sprintf("Fixed nuisance models with better overlap. Labels mark coverage at %s observations.",
@@ -125,16 +125,16 @@ make_figures <- function(validation, figures) {
     x <- function(rate) limits[1L] + rate * diff(limits)
     ticks <- c(0, 0.25, 0.50, 0.75, 1)
     for (value in ticks) {
-      graphics::segments(x(value), 0.309, x(value), 0.647, col = figure_grid, lty = 3, lwd = 0.8)
-      figure_text(x(value), 0.267, sprintf("%.0f%%", 100 * value), 1.1, figure_note, adj = c(0.5, 0.5))
+      graphics::segments(x(value), 0.245, x(value), 0.680, col = figure_grid, lty = 3, lwd = 0.8)
+      figure_text(x(value), 0.215, sprintf("%.0f%%", 100 * value), 1.1, figure_note, adj = c(0.5, 0.5))
     }
-    graphics::segments(x(nominal), 0.309, x(nominal), 0.647, col = figure_dek, lty = 2, lwd = 1.05)
-    figure_text(x(nominal) - 0.009, 0.641, sprintf("Nominal coverage, %.0f%%", 100 * nominal),
+    graphics::segments(x(nominal), 0.245, x(nominal), 0.680, col = figure_dek, lty = 2, lwd = 1.05)
+    figure_text(x(nominal) - 0.009, 0.676, sprintf("Nominal coverage, %.0f%%", 100 * nominal),
                 1.01, figure_dek, adj = c(1, 0.5))
     for (i in c(1L, 3L)) {
-      center <- if (i == 1L) 0.548 else 0.413
+      center <- if (i == 1L) 0.550 else 0.381
       end <- x(focal$coverage[i])
-      graphics::rect(x(0), center - 0.039, end, center + 0.039, col = c(figure_light, figure_ink, figure_blue)[i], border = NA)
+      graphics::rect(x(0), center - 0.050, end, center + 0.050, col = c(figure_light, figure_ink, figure_blue)[i], border = NA)
       figure_text(x(0) - 0.011, center, paste(pattern_labels[i], "errors"), 1.12, adj = c(1, 0.5))
       figure_text(end + 0.011, center, coverage_percent(focal$coverage[i]), 1.18)
     }

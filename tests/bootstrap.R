@@ -1,0 +1,56 @@
+source("analysis/refit_bootstrap.R")
+
+design <- refit_design("weak")
+fold_one <- rep(c(2, 1, 3, 4), length.out = nrow(design$atoms))
+fold_two <- rep(c(1, 5, 2), length.out = nrow(design$atoms))
+bootstrap_reps <- 11L
+
+set.seed(72L)
+actual <- refit_bootstrap_estimates(fold_one, fold_two, design, bootstrap_reps)
+set.seed(72L)
+resampled_one <- stats::rmultinom(bootstrap_reps, sum(fold_one), fold_one)
+resampled_two <- stats::rmultinom(bootstrap_reps, sum(fold_two), fold_two)
+score_individual <- function(held_out, training) {
+  atoms <- design$atoms
+  fit <- refit_fit(matrix(training), design, "u")
+  sampled <- atoms[rep(seq_len(nrow(atoms)), times = held_out), ]
+  m0 <- fit$m0[sampled$cell, 1L]
+  m1 <- fit$m1[sampled$cell, 1L]
+  q <- fit$q[sampled$cell, 1L]
+  m1 - m0 + ifelse(sampled$a == 1L, (sampled$y - m1) / q, -(sampled$y - m0) / (1 - q))
+}
+expected <- vapply(seq_len(bootstrap_reps), function(i) {
+  a <- resampled_one[, i]
+  b <- resampled_two[, i]
+  mean(c(score_individual(a, b), score_individual(b, a)))
+}, numeric(1))
+stopifnot(isTRUE(all.equal(actual, expected, tolerance = 1e-12)))
+stopifnot(stats::sd(actual) > 0)
+
+single_atom <- rep(0, nrow(design$atoms))
+single_atom[1L] <- 5
+stopifnot(stats::sd(refit_bootstrap_estimates(single_atom, single_atom, design, 3L)) == 0)
+stopifnot(inherits(try(refit_bootstrap_estimates(fold_one, fold_two[-1L], design, 3L), silent = TRUE), "try-error"))
+
+# Compare the empirical sandwich to a numerical derivative of g-computation.
+counts <- fold_one + fold_two
+n <- sum(counts)
+probability <- counts / n
+g_computation <- function(p) {
+  atoms <- design$atoms
+  sum(vapply(unique(atoms$u), function(group) {
+    member <- atoms$u == group
+    arm_mean <- function(arm) {
+      idx <- member & atoms$a == arm
+      stats::weighted.mean(atoms$y[idx], p[idx])
+    }
+    sum(p[member]) * (arm_mean(1L) - arm_mean(0L))
+  }, numeric(1)))
+}
+step <- 1e-5
+influence <- vapply(seq_along(probability), function(j) {
+  direction <- as.numeric(seq_along(probability) == j) - probability
+  (g_computation(probability + step * direction) - g_computation(probability - step * direction)) / (2 * step)
+}, numeric(1))
+expected_se <- sqrt(sum(probability * influence^2) / n)
+stopifnot(abs(refit_sandwich_se(matrix(counts), design) - expected_se) < 1e-9)

@@ -78,8 +78,9 @@ export function collectData(validation) {
   const canonical = coverage.find(row => row.overlap === 'good' && row.rate === 'fixed' &&
     row.alignment === 'cancelling' && row.n === 4000);
   if (!canonical) throw new Error('Canonical fixed study row is missing');
+  const sampleSizes = [...new Set(coverage.map(row => row.n))].sort((left, right) => left - right);
   return {
-    meta: { nominal: canonical.nominal_coverage, truth: canonical.truth, seed: canonical.seed },
+    meta: { nominal: canonical.nominal_coverage, truth: canonical.truth, seed: canonical.seed, sampleSizes },
     coverage,
     strata: csv('fixed_strata'),
     paired: csv('fixed_pairs'),
@@ -88,6 +89,8 @@ export function collectData(validation) {
     refitPerturbed: csv('refit_perturbed'),
     refitPopulation: csv('refit_population'),
     refitParameters: csv('refit_parameters'),
+    refitIndependentPropensity: csv('refit_independent_propensity'),
+    refitIndependentPopulation: csv('refit_independent_population'),
   };
 }
 

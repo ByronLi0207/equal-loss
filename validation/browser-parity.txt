@@ -1,4 +1,6 @@
 All embedded browser data match the R validation CSVs cell for cell.
 Compared 144 fixed-model rows, 576 signed contributions, and 96 paired contrasts.
 Verified 576 browser plot and comparison states against R output, including signed sums and coverage from hit counts.
-Independently reconstructed Wald and recentered paired errors for 96 fixed contrasts, plus paired errors and Wilson bounds for 40 refit summaries.
+Compared fixed-model Wald Wilson intervals for all 144 rows with validation/mc_intervals.csv.
+Independently reconstructed Wald and recentered paired errors for 96 fixed contrasts, plus paired errors and Wilson bounds for 44 refit summaries.
+Checked grouped-propensity coverage and Wilson bounds for 40 summaries, and validation gate counts and population losses for the separately fitted propensities.

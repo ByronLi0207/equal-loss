@@ -3,15 +3,16 @@ reference_from_cells <- function(cells) {
   masses <- scores <- outcome_error <- propensity_error <- numeric()
   for (i in seq_len(nrow(cells))) {
     cell <- cells[i, ]
+    contrast <- (cell$m1 - cell$m0) + (cell$d1 - cell$d0)
     for (a in 0:1) {
+      pa <- if (a == 1L) cell$e else 1 - cell$e
+      error <- if (a == 1L) cell$d1 else cell$d0
       for (noise in c(-1, 1)) {
-        g <- c(cell$m0 + cell$d0, cell$m1 + cell$d1)
-        y <- c(cell$m0, cell$m1)[a + 1L] + noise
-        pa <- c(1 - cell$e, cell$e)[a + 1L]
-        inverse_weight <- c(-1 / (1 - cell$q), 1 / cell$q)[a + 1L]
-        scores <- c(scores, g[2L] - g[1L] + inverse_weight * (y - g[a + 1L]))
+        residual <- noise - error
+        adjustment <- if (a == 1L) residual / cell$q else -residual / (1 - cell$q)
+        scores <- c(scores, contrast + adjustment)
         masses <- c(masses, cell$w * pa / 2)
-        outcome_error <- c(outcome_error, (y - g[a + 1L])^2)
+        outcome_error <- c(outcome_error, residual^2)
         propensity_error <- c(propensity_error, (a - cell$q)^2)
       }
     }
@@ -154,6 +155,9 @@ write_reporting_example <- function(validation) {
                mse_tolerance = design$mse_tolerance, brier_tolerance = design$brier_tolerance,
                mse = value("mse"), brier = value("brier"), estimate, se,
                lower = estimate - z * se, upper = estimate + z * se,
+               estimate_fold_one = value("estimate_fold_one"), estimate_fold_two = value("estimate_fold_two"),
+               q_min_fold_one = value("q_min_fold_one"), q_max_fold_one = value("q_max_fold_one"),
+               q_min_fold_two = value("q_min_fold_two"), q_max_fold_two = value("q_max_fold_two"),
                coverage = value("coverage"))
   })
   utils::write.csv(do.call(rbind, rows), file.path(validation, "reporting_example.csv"), row.names = FALSE)

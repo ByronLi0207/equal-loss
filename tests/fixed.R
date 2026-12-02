@@ -58,6 +58,28 @@ near(m0$variance - m2$variance, m2$bias^2)
 near(m2$variance, m2$conditional_variance)
 near(sum(m2$atoms$weight * m2$atoms$score) - m2$truth, m2$bias)
 
+# A common level can round the absolute outcome without changing its known noise.
+source("analysis/independent.R")
+large_level <- data.frame(stratum = "A", w = 1, e = .25, q = .5,
+                          m0 = 1e16, m1 = 1e16, d0 = 0, d1 = 0)
+large_moments <- fixed_moments(large_level)
+near(large_moments$atoms$score, c(2, -2, -2, 2))
+near(c(large_moments$variance, large_moments$mse), c(4, 1))
+near(c(large_moments$conditional_variance, large_moments$conditional_mse), c(4, 1))
+near(reference_from_cells(large_level)[c("variance", "mse")], c(4, 1))
+
+# Opposite arm errors cancel here even though the attainable envelope is positive.
+opposite_arms <- transform(large_level, e = .4, d0 = 1, d1 = -1)
+opposite_moments <- fixed_moments(opposite_arms)
+near(c(opposite_moments$score_mean, opposite_moments$bias, opposite_moments$envelope), c(0, 0, .4))
+near(c(opposite_moments$variance, opposite_moments$mse), c(4, 2))
+near(c(opposite_moments$conditional_variance, opposite_moments$conditional_mse), c(4, 2))
+near(reference_from_cells(opposite_arms)[c("bias", "variance", "mse")], c(0, 4, 2))
+same_arms <- fixed_moments(transform(opposite_arms, d1 = 1))
+near(same_arms$bias, opposite_moments$envelope)
+near(same_arms$score_mean, opposite_moments$envelope)
+near(same_arms$mse, opposite_moments$mse)
+
 rare <- data.frame(stratum = "A", w = 1, e = 1e-200, q = 1e-200,
                    m0 = 0, m1 = 1, d0 = 0, d1 = 0)
 rare_moments <- fixed_moments(rare)

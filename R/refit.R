@@ -29,6 +29,29 @@ refit_design <- function(overlap = c("good", "weak"),
        brier_tolerance = brier_tolerance, v_scale = v_scale)
 }
 
+refit_independent_design <- function(mse_tolerance = 0.005, brier_tolerance = 0.005) {
+  design <- refit_design("good", mse_tolerance = mse_tolerance, brier_tolerance = brier_tolerance)
+  s <- design$s
+  d <- 0.25 - s^2
+  within_group_variance <- 1 - s^2 / d
+  signed_variance <- 2 * s + 2 * s^3 / d
+  v_coefficient <- 0.04
+  interaction <- v_coefficient / s
+  # These coefficients equalize the population factual risks and center the U-only score.
+  u_coefficient <- -v_coefficient - interaction * signed_variance / within_group_variance
+  design$overlap <- "independent_propensity"
+  design$propensity_by_group <- TRUE
+  design$b <- u_coefficient
+  design$c <- v_coefficient
+  design$effect_modifier <- interaction
+  design$cells$e <- with(design$cells, 0.5 + s * (u + v))
+  e <- design$cells$e[design$atoms$cell]
+  design$atoms$y <- with(design$atoms, u_coefficient * u + v_coefficient * v +
+                           (design$tau + interaction * u * v) * a + noise)
+  design$atoms$probability <- with(design$atoms, ifelse(a == 1, e, 1 - e) / 8)
+  design
+}
+
 refit_model_groups <- function(design, candidate) {
   cells <- design$cells
   if (candidate == "u") return(cells$u)
@@ -84,7 +107,11 @@ refit_fit <- function(counts, design, candidate = c("u", "v", "correct")) {
     }
     list(fitted = fitted, fallback = fallback)
   }
-  prop_group <- if (candidate == "correct") cell_groups else rep(1, nrow(design$cells))
+  prop_group <- if (candidate == "correct" || isTRUE(design$propensity_by_group)) {
+    cell_groups
+  } else {
+    rep(1, nrow(design$cells))
+  }
   q <- refit_propensity(counts, design, prop_group)
   m0 <- outcome_model(0)
   m1 <- outcome_model(1)
@@ -102,7 +129,37 @@ refit_atom_scores <- function(atoms, fit) {
        squared_error = (y - observed_prediction)^2, brier = (a - q)^2)
 }
 
+refit_independent_population <- function(design) {
+  atoms <- design$atoms
+  p <- atoms$probability
+  rows <- lapply(c("u", "v", "correct"), function(candidate) {
+    groups <- refit_model_groups(design, candidate)
+    atom_groups <- groups[atoms$cell]
+    group_mean <- function(values, include) {
+      vapply(groups, function(group) {
+        keep <- include & atom_groups == group
+        stats::weighted.mean(values[keep], p[keep])
+      }, numeric(1))
+    }
+    q <- group_mean(atoms$a, rep(TRUE, nrow(atoms)))
+    fit <- list(m0 = matrix(group_mean(atoms$y, atoms$a == 0)),
+                m1 = matrix(group_mean(atoms$y, atoms$a == 1)), q = matrix(q))
+    moments <- refit_atom_scores(atoms, fit)
+    center <- sum(p * moments$score)
+    bias <- center - design$tau
+    score_sd <- sqrt(sum(p * (moments$score - center)^2))
+    # Each candidate fits both nuisances on the same grouping, so the score is the
+    # influence function for that grouping's adjusted contrast, which can differ from the ATE.
+    data.frame(overlap = design$overlap, candidate = candidate, truth = design$tau,
+               factual_mse = sum(p * moments$squared_error), brier = sum(p * moments$brier),
+               bias = bias, enumerated_bias = bias, score_sd = score_sd, if_sd = score_sd,
+               bias_per_if_sd = bias / score_sd, propensity_min = min(q), propensity_max = max(q))
+  })
+  do.call(rbind, rows)
+}
+
 refit_population <- function(design) {
+  if (isTRUE(design$propensity_by_group)) return(refit_independent_population(design))
   cells <- design$cells
   atoms <- design$atoms
   p <- atoms$probability
@@ -164,22 +221,45 @@ refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, popul
     loss_two <- colSums(holdout * two[[name]])
     (n_one * loss_one + n_two * loss_two) / (colSums(holdout) * n)
   }
+  propensity_range <- function(counts, fit) {
+    # Summarize predicted propensities only at observations scored on this fold.
+    cell_observed <- rowsum(counts, design$atoms$cell, reorder = TRUE) > 0
+    lower <- upper <- fit$q
+    lower[!cell_observed] <- Inf
+    upper[!cell_observed] <- -Inf
+    list(min = apply(lower, 2, min), max = apply(upper, 2, max))
+  }
+  q_one <- propensity_range(fold_one, predict_one)
+  q_two <- propensity_range(fold_two, predict_two)
   result <- list(estimate = estimate, se = se, width = 2 * z * se,
                  coverage = abs(error) <= z * se,
                  coverage_if = abs(error) <= z * population$if_sd / sqrt(n),
                  coverage_centered_if = abs(error - population$bias) <= z * population$if_sd / sqrt(n),
-                 mse = holdout_loss("squared_error"), brier = holdout_loss("brier"),
-                 fallback = predict_one$fallback | predict_two$fallback)
+                 fallback = predict_one$fallback | predict_two$fallback,
+                 estimate_fold_one = colSums(fold_one * one$score) / n_one,
+                 estimate_fold_two = colSums(fold_two * two$score) / n_two,
+                 q_min_fold_one = q_one$min, q_max_fold_one = q_one$max,
+                 q_min_fold_two = q_two$min, q_max_fold_two = q_two$max)
+  if (!is.null(holdout)) {
+    result$mse <- holdout_loss("squared_error")
+    result$brier <- holdout_loss("brier")
+  }
   if (candidate == "u") {
-    # Estimating the U-stratum arm means changes the residual weights in the
-    # influence function. Estimate these weights in the opposite fold for the SE.
-    # Keep the original pooled-propensity score as the center of the interval.
-    predict_one$q <- refit_propensity(fold_two, design, design$cells$u)
-    predict_two$q <- refit_propensity(fold_one, design, design$cells$u)
-    adjusted_one <- refit_atom_scores(design$atoms, predict_one)$score
-    adjusted_two <- refit_atom_scores(design$atoms, predict_two)$score
-    result$se_feasible <- score_moments(adjusted_one, adjusted_two)$se
+    adjusted_moments <- moments
+    if (!isTRUE(design$propensity_by_group)) {
+      # Reuse the fitted U propensity scores for the variance-only correction
+      # and for the comparator that also uses their mean as its point estimate.
+      predict_one$q <- refit_propensity(fold_two, design, design$cells$u)
+      predict_two$q <- refit_propensity(fold_one, design, design$cells$u)
+      adjusted_one <- refit_atom_scores(design$atoms, predict_one)$score
+      adjusted_two <- refit_atom_scores(design$atoms, predict_two)$score
+      adjusted_moments <- score_moments(adjusted_one, adjusted_two)
+    }
+    result$se_feasible <- adjusted_moments$se
     result$coverage_feasible <- abs(error) <= z * result$se_feasible
+    result$estimate_group_propensity <- adjusted_moments$mean
+    result$se_group_propensity <- adjusted_moments$se
+    result$coverage_group_propensity <- abs(adjusted_moments$mean - design$tau) <= z * adjusted_moments$se
   }
   result
 }
@@ -239,6 +319,13 @@ refit_summarize <- function(draws, design, n) {
   rate <- ties / total
   validation_n <- attr(draws, "validation_n")
   if (is.null(validation_n)) validation_n <- NA_integer_
+  independent <- isTRUE(design$propensity_by_group)
+  if (independent) {
+    mse_tie <- abs(draws$mse_u - draws$mse_v) <= design$mse_tolerance
+    brier_tie <- abs(draws$brier_u - draws$brier_v) <= design$brier_tolerance
+    mse_fail_count <- sum(!mse_tie)
+    brier_fail_count <- sum(!brier_tie)
+  }
   summarize_subset <- function(subset, keep) {
     sample <- draws[keep, , drop = FALSE]
     count <- nrow(sample)
@@ -281,9 +368,29 @@ refit_summarize <- function(draws, design, n) {
       names(metrics) <- paste(names(metrics), candidate, sep = "_")
       metrics
     })
-    as.data.frame(c(common, do.call(c, fields)))
+    if (independent) {
+      gate_metrics <- list(mse_fail_count = mse_fail_count, brier_fail_count = brier_fail_count,
+                           mse_fail_rate = mse_fail_count / total, brier_fail_rate = brier_fail_count / total)
+    } else {
+      hits <- sum(sample$coverage_group_propensity_u)
+      wilson <- refit_wilson_interval(hits, count)
+      coverage_difference <- as.numeric(sample$coverage_group_propensity_u) - as.numeric(sample$coverage_u)
+      gate_metrics <- list(coverage_group_propensity_u = mean_when_present(sample$coverage_group_propensity_u),
+                           cover_count_group_propensity_u = hits,
+                           coverage_wilson_lower_group_propensity_u = wilson[["lower"]],
+                           coverage_wilson_upper_group_propensity_u = wilson[["upper"]],
+                           mean_se_group_propensity_u = mean_when_present(sample$se_group_propensity_u),
+                           bias_group_propensity_u = mean_when_present(sample$estimate_group_propensity_u - design$tau),
+                           empirical_sd_group_propensity_u = sd_when_replicated(sample$estimate_group_propensity_u),
+                           coverage_diff_group_vs_original_u = mean_when_present(coverage_difference),
+                           paired_mcse_group_vs_original_u = sd_when_replicated(coverage_difference) / sqrt(count))
+    }
+    as.data.frame(c(common, do.call(c, fields), gate_metrics))
   }
-  rbind(summarize_subset("all", rep(TRUE, total)), summarize_subset("tie", draws$tie))
+  all <- summarize_subset("all", rep(TRUE, total))
+  both <- summarize_subset("tie", draws$tie)
+  if (!independent) return(rbind(all, both))
+  rbind(all, summarize_subset("mse_tie", mse_tie), summarize_subset("brier_tie", brier_tie), both)
 }
 
 refit_sensitivity <- function(design, n, reps, validation_sizes, mse_tolerances) {

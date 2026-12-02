@@ -4,20 +4,22 @@ const { summarize, plotPoints, pairedFromCounts, coverageComparison, coverageFro
 const slice = { overlap: 'good', rate: 'fixed', n: 4000 };
 const shared = { ...slice, replicates: 10, truth: 1, nominal_coverage: 0.95, mse: 1.1225,
   brier: 0.1642, centered_coverage: 0.9, normal_coverage: 0.95, score_sd: 2.4,
-  empirical_sd: 0.039, mean_se: 0.038, mean_width: 0.149, coverage_mcse: 0.1 };
+  empirical_sd: 0.039, mean_se: 0.038, mean_width: 0.149, coverage_mcse: 0.1,
+  centered_cover_count: 9, envelope: 0.2 };
 const data = {
   coverage: [
     { ...shared, alignment: 'reinforcing', bias: 0.2, standardized_bias: 5.27, cover_count: 1, coverage: 0.1, normal_coverage: 0.2 },
-    { ...shared, alignment: 'cancelling', bias: 0, standardized_bias: 0, cover_count: 9, coverage: 0.9, centered_coverage: 0.8 },
+    { ...shared, alignment: 'cancelling', bias: 0, standardized_bias: 0, cover_count: 9,
+      coverage: 0.9, centered_coverage: 0.8, centered_cover_count: 8 },
     { ...shared, n: 250, alignment: 'reinforcing', coverage: 0.7 },
     { ...shared, n: 250, alignment: 'cancelling', coverage: 0.95 },
     { ...shared, overlap: 'weak', alignment: 'reinforcing', coverage: 0.2 },
   ],
   strata: [
-    { ...slice, alignment: 'reinforcing', stratum: 'A', bias: 0.12 },
-    { ...slice, alignment: 'reinforcing', stratum: 'B', bias: 0.08 },
-    { ...slice, alignment: 'cancelling', stratum: 'A', bias: 0.1 },
-    { ...slice, alignment: 'cancelling', stratum: 'B', bias: -0.1 },
+    { ...slice, alignment: 'reinforcing', stratum: 'A', w: 0.5, bias: 0.12 },
+    { ...slice, alignment: 'reinforcing', stratum: 'B', w: 0.5, bias: 0.08 },
+    { ...slice, alignment: 'cancelling', stratum: 'A', w: 0.5, bias: 0.1 },
+    { ...slice, alignment: 'cancelling', stratum: 'B', w: 0.5, bias: -0.1 },
   ],
   paired: [{ ...slice, baseline: 'cancelling', comparison: 'reinforcing', replicates: 10,
     both_covered: 1, baseline_only: 8, comparison_only: 0, neither_covered: 1,
@@ -35,10 +37,14 @@ assert.equal(view.barMaximum, 0.12);
 assert.equal(view.paired.coverage_diff, 0.8);
 assert.equal(summarize(data, { ...state, alignment: 'cancelling' }).biasTotal, 0);
 assert.throws(() => summarize(data, { ...state, n: 42 }), /incomplete slice/i);
+assert.throws(() => summarize({ ...data, strata: data.strata.slice(1) }, state), /incomplete slice/i);
+assert.throws(() => summarize({ ...data, paired: [{ ...data.paired[0], both_covered: 0 }] }, state), /incomplete slice/i);
 assert.deepEqual(plotPoints(data, state, 'reinforcing'), [{ n: 250, value: 0.7 }, { n: 4000, value: 0.1 }]);
 assert.deepEqual(plotPoints(data, { ...state, metric: 'centered_coverage' }, 'reinforcing'),
   [{ n: 250, value: 0.9 }, { n: 4000, value: 0.9 }]);
 assert.throws(() => plotPoints(data, { ...state, metric: 'wrong' }, 'reinforcing'), /unknown/i);
+assert.throws(() => plotPoints({ ...data, coverage: [{ ...data.coverage[0], coverage: null }] }, state,
+  'reinforcing'), /incomplete series/i);
 const paired = pairedFromCounts(data.paired[0]);
 assert.equal(paired.difference, 0.8);
 assert.ok(Math.abs(paired.mcse - Math.sqrt(1.6 / 90)) < 1e-15);

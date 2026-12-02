@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { collectData } from './data.mjs';
+import { collectData, readCsv } from './data.mjs';
 import lab from '../docs/lab.js';
 
 const source = collectData('validation');
@@ -17,6 +17,21 @@ function equal(actual, expected) {
     `${actual} != ${expected}`);
 }
 const slice = (left, right) => ['overlap', 'rate', 'n'].every(key => left[key] === right[key]);
+const fixedKey = row => [row.overlap, row.rate, row.n, row.alignment].join('/');
+const fixedIntervals = new Map(readCsv('validation/mc_intervals.csv').map(row => [fixedKey(row), row]));
+assert.equal(fixedIntervals.size, source.coverage.length);
+for (const row of source.coverage) {
+  const interval = lab.coverageFromCounts(row.cover_count, row.replicates);
+  const reference = fixedIntervals.get(fixedKey(row));
+  assert.ok(reference, `Missing Wilson interval for ${fixedKey(row)}`);
+  assert.equal(row.cover_count, reference.cover_count);
+  assert.equal(row.replicates, reference.replicates);
+  equal(interval.coverage, row.coverage);
+  equal(interval.coverage, reference.coverage);
+  equal(interval.lower, reference.wilson_lower);
+  equal(interval.upper, reference.wilson_upper);
+  equal(lab.coverageFromCounts(row.centered_cover_count, row.replicates).coverage, row.centered_coverage);
+}
 let states = 0;
 for (const pair of source.paired) {
   let first;
@@ -27,8 +42,6 @@ for (const pair of source.paired) {
     const row = source.coverage.find(row => slice(row, pair) && row.alignment === alignment);
     assert.deepEqual(view.active, row);
     equal(view.biasTotal, row.bias);
-    equal(row.cover_count / row.replicates, row.coverage);
-    equal(row.centered_cover_count / row.replicates, row.centered_coverage);
     if (alignment === pair.baseline) first = row;
     else second = row;
     for (const metric of ['coverage', 'normal_coverage', 'centered_coverage']) {
@@ -55,7 +68,8 @@ for (const pair of source.paired) {
   equal(reference.difference, first.normal_coverage - second.normal_coverage);
   assert.equal(reference.mcse, null);
 }
-const refitRows = [...source.refit, ...source.refitPerturbed, ...(source.refitSensitivity ?? [])];
+const refitRows = [...source.refit, ...source.refitPerturbed, ...source.refitSensitivity, ...source.refitIndependentPropensity];
+let groupPropensityRows = 0;
 for (const row of refitRows) {
   equal(row.tie_count / row.reps_total, row.tie_rate);
   const paired = lab.pairedFromCounts({ baseline_only: row.u_only_covered,
@@ -71,14 +85,36 @@ for (const row of refitRows) {
   }
   const feasible = lab.coverageFromCounts(row.cover_count_feasible_u, row.reps_subset);
   equal(feasible.coverage, row.coverage_feasible_u);
+  if (Object.hasOwn(row, 'cover_count_group_propensity_u')) {
+    const grouped = lab.coverageFromCounts(row.cover_count_group_propensity_u, row.reps_subset);
+    equal(grouped.coverage, row.coverage_group_propensity_u);
+    equal(grouped.lower, row.coverage_wilson_lower_group_propensity_u);
+    equal(grouped.upper, row.coverage_wilson_upper_group_propensity_u);
+    if (row.reps_subset > 0) equal(grouped.coverage - row.coverage_u, row.coverage_diff_group_vs_original_u);
+    groupPropensityRows += 1;
+  }
   equal(lab.coverageFromCounts(row.mse_selected_cover_count, row.reps_subset).coverage, row.mse_selected_coverage);
   equal(lab.coverageFromCounts(row.mse_selected_v_count, row.reps_subset).coverage, row.mse_selected_v_rate);
+}
+const population = source.refitIndependentPopulation;
+const populationU = population.find(row => row.candidate === 'u');
+const populationV = population.find(row => row.candidate === 'v');
+equal(populationU.factual_mse, populationV.factual_mse);
+equal(populationU.brier, populationV.brier);
+const independent = source.refitIndependentPropensity;
+const all = independent.find(row => row.subset === 'all');
+assert.equal(all.tie_count, independent.find(row => row.subset === 'tie').reps_subset);
+for (const loss of ['mse', 'brier']) {
+  assert.equal(all[`${loss}_fail_count`] + independent.find(row => row.subset === `${loss}_tie`).reps_subset, all.reps_total);
+  equal(all[`${loss}_fail_rate`], all[`${loss}_fail_count`] / all.reps_total);
 }
 const report = [
   'All embedded browser data match the R validation CSVs cell for cell.',
   `Compared ${source.coverage.length} fixed-model rows, ${source.strata.length} signed contributions, and ${source.paired.length} paired contrasts.`,
   `Verified ${states} browser plot and comparison states against R output, including signed sums and coverage from hit counts.`,
+  `Compared fixed-model Wald Wilson intervals for all ${fixedIntervals.size} rows with validation/mc_intervals.csv.`,
   `Independently reconstructed Wald and recentered paired errors for ${source.paired.length} fixed contrasts, plus paired errors and Wilson bounds for ${refitRows.length} refit summaries.`,
+  `Checked grouped-propensity coverage and Wilson bounds for ${groupPropensityRows} summaries, and validation gate counts and population losses for the separately fitted propensities.`,
 ].join('\n') + '\n';
 writeFileSync('validation/browser-parity.txt', report);
 process.stdout.write(report);

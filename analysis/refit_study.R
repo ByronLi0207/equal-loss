@@ -1,4 +1,4 @@
-# Refit study and a prespecified stronger-V perturbation of the exact-risk match.
+# Refit studies with pooled and candidate-specific propensities.
 run_refit_study <- function(output_dir = "validation") {
   dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
   overlaps <- c("good", "weak")
@@ -74,8 +74,22 @@ run_refit_study <- function(output_dir = "validation") {
   })
   write_result(heterogeneous, "refit_heterogeneous.csv")
 
+  independent_seed <- 20261206L
+  set.seed(independent_seed)
+  independent_design <- refit_independent_design()
+  independent <- summarize_design(independent_design, perturbation_n)
+  write_result(cbind(seed = independent_seed, independent), "refit_independent_propensity.csv")
+  independent_population <- cbind(
+    shift = independent_design$s, u_coefficient = independent_design$b, v_coefficient = independent_design$c,
+    uv_effect_modifier = independent_design$effect_modifier, noise_sd = 1,
+    propensity_pseudocount_per_arm = 0.5, folds = 2L, nominal_coverage = independent_design$coverage_level,
+    refit_population(independent_design)
+  )
+  write_result(independent_population, "refit_independent_population.csv")
+
   invisible(list(summary = results, empirical_perturbation = perturbed,
-                 population = populations, sensitivity = sensitivity, heterogeneous = heterogeneous))
+                 population = populations, sensitivity = sensitivity, heterogeneous = heterogeneous,
+                 independent = independent, independent_population = independent_population))
 }
 
 if (sys.nframe() == 0L) {

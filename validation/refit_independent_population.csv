@@ -1,0 +1,4 @@
+"shift","u_coefficient","v_coefficient","uv_effect_modifier","noise_sd","propensity_pseudocount_per_arm","folds","nominal_coverage","overlap","candidate","truth","factual_mse","brier","bias","enumerated_bias","score_sd","if_sd","bias_per_if_sd","propensity_min","propensity_max"
+0.2,-0.157647058823529,0.04,0.2,1,0.5,2,0.95,"independent_propensity","u",1,1.02129523809524,0.21,-1.11022302462516e-16,-1.11022302462516e-16,2.19886199228522,2.19886199228522,-5.04908006287076e-17,0.3,0.7
+0.2,-0.157647058823529,0.04,0.2,1,0.5,2,0.95,"independent_propensity","v",1,1.02129523809524,0.21,-0.188235294117647,-0.188235294117647,2.22033840050846,2.22033840050846,-0.0847777501278818,0.3,0.7
+0.2,-0.157647058823529,0.04,0.2,1,0.5,2,0.95,"independent_propensity","correct",1,1,0.17,2.22044604925031e-16,2.22044604925031e-16,2.75600354781258,2.75600354781258,8.05676048934212e-17,0.1,0.9

@@ -11,8 +11,17 @@
   }
 
   const integers = new Intl.NumberFormat('en-US');
+  function percentage(value) {
+    if (!Number.isFinite(value)) return '—';
+    const percent = 100 * value;
+    if (percent > 0 && percent < 0.005) {
+      return `${percent >= 0.001 ? percent.toFixed(5) : percent.toExponential(2)}%`;
+    }
+    return `${percent.toFixed(2)}%`;
+  }
+
   const formats = {
-    percent: number => Number.isFinite(number) ? `${(100 * number).toFixed(2)}%` : '—',
+    percent: percentage,
     points: number => Number.isFinite(number) ? `${(100 * number).toFixed(2)} pp` : '—',
     four: number => Number.isFinite(number) ? number.toFixed(4) : '—',
     fixed: number => Number.isFinite(number) ? number.toFixed(3) : '—',
@@ -33,7 +42,12 @@
     normal_coverage: 'Normal-reference difference',
     centered_coverage: 'Oracle-recentered difference',
   };
-  const state = { overlap: 'good', rate: 'fixed', alignment: 'reinforcing', comparison: 'reinforcing', n: 4000, metric: 'coverage' };
+  const initial = { overlap: 'good', rate: 'fixed', comparison: 'reinforcing', n: 4000, metric: 'coverage' };
+  const state = { ...initial, alignment: initial.comparison };
+  const isInitialView = () => Object.keys(initial).every(key => state[key] === initial[key]);
+  const sizes = data.meta?.sampleSizes ?? [...new Set([initial.n, ...[data.coverage, data.paired, data.strata].flatMap(rows => (
+    Array.isArray(rows) ? rows.map(row => row?.n).filter(n => Number.isSafeInteger(n) && n > 0) : []
+  ))])].sort((left, right) => left - right);
 
   function write(id, value) {
     element(id).textContent = value;
@@ -46,9 +60,8 @@
     return node;
   }
 
-  function fixedHero() {
-    const view = lab.summarize(data, state);
-    write('hero-n', integers.format(state.n));
+  function fixedHero(view) {
+    write('hero-n', integers.format(initial.n));
     write('hero-nominal', `${100 * view.baseline.nominal_coverage}%`);
     write('hero-result', `${formats.percent(view.baseline.coverage)} versus ${formats.percent(view.comparison.coverage)}`);
     write('hero-truth', formats.fixed(view.baseline.truth));
@@ -59,6 +72,8 @@
   const shortLabels = { cancelling: 'Cancelling', partial: 'Partial', reinforcing: 'Reinforcing' };
   const baselineColor = '#4d4d4d';
   const comparisonColor = '#006699';
+  const fixedResults = ['fixed-results', 'bias-results', 'precision-results'].map(element);
+  let fixedAvailable = false;
   let chartWidth;
 
   function separateLabels(entries, minY, maxY) {
@@ -73,9 +88,7 @@
     return entries;
   }
 
-  function drawChart(view) {
-    const baseline = lab.plotPoints(data, state, 'cancelling');
-    const comparison = lab.plotPoints(data, state, state.comparison);
+  function drawChart(view, baseline, comparison) {
     const plot = element('coverage-plot');
     chartWidth = Math.round(plot.clientWidth);
     const width = chartWidth || 920;
@@ -145,14 +158,15 @@
       series(comparison, comparisonColor, state.comparison, true) + endLabels + selectedLabels + ticks + xTitle;
 
     const n = integers.format(state.n);
-    const baselinePercent = formats.percent(view.baseline[state.metric]);
-    const comparisonPercent = formats.percent(view.comparison[state.metric]);
+    const baselinePercent = metricCoverage(view.baseline, state.metric);
+    const comparisonPercent = metricCoverage(view.comparison, state.metric);
     const comparisonLabel = state.comparison === 'partial' ? 'partially cancelling' : 'reinforcing';
     write('plot-title', `At ${n} observations, coverage is ${baselinePercent} with cancelling errors and ${comparisonPercent} with ${comparisonLabel} errors.`);
     write('plot-desc', `${metrics[state.metric]} for cancelling and ${comparisonLabel} errors by sample size.`);
-    const basis = state.metric === 'normal_coverage' ? 'Exact population score moments'
+    const basis = state.metric === 'normal_coverage' ? 'Population score SD and fixed interval width'
       : `${integers.format(view.paired.replicates)} paired repetitions per sample size`;
     write('coverage-subtitle', `${metrics[state.metric]} (%) · ${basis}`);
+    element('coverage-readout').classList.toggle('visually-hidden', isInitialView());
     element('coverage-readout').replaceChildren(
       create('strong', baselinePercent), ' with cancelling errors and ',
       create('strong', comparisonPercent), ` with ${comparisonLabel} errors.`,
@@ -200,6 +214,21 @@
     return row;
   }
 
+  function simulatedCoverage(hits, replicates) {
+    const interval = lab.coverageFromCounts(hits, replicates);
+    if (replicates > 0 && hits === 0) {
+      const upper = (100 * interval.upper).toFixed(3);
+      return `0/${integers.format(replicates)} hits (95% Wilson upper ${upper}%)`;
+    }
+    return formats.percent(interval.coverage);
+  }
+
+  function metricCoverage(row, metric) {
+    if (metric === 'normal_coverage') return formats.percent(row.normal_coverage);
+    const count = metric === 'coverage' ? row.cover_count : row.centered_cover_count;
+    return simulatedCoverage(count, row.replicates);
+  }
+
   const precisionFields = [
     ['Prediction MSE', 'mse', formats.four],
     ['Propensity Brier score', 'brier', formats.four],
@@ -208,10 +237,10 @@
     ['Empirical estimator SD', 'empirical_sd', formats.four],
     ['Average estimated SE', 'mean_se', formats.four],
     ['Average interval width', 'mean_width', formats.four],
-    ['Simulated Wald coverage', 'coverage', formats.percent],
-    ['Marginal coverage Monte Carlo SE', 'coverage_mcse', formats.points],
+    ['Simulated Wald coverage', 'coverage', (_, row) => metricCoverage(row, 'coverage')],
+    ['Marginal coverage Monte Carlo SE', 'coverage_mcse', (value, row) => row.cover_count === 0 ? '—' : formats.points(value)],
     ['Normal-approximation coverage', 'normal_coverage', formats.percent],
-    ['Oracle-recentered coverage', 'centered_coverage', formats.percent],
+    ['Oracle-recentered coverage', 'centered_coverage', (_, row) => metricCoverage(row, 'centered_coverage')],
   ];
 
   function showPrecision(view) {
@@ -219,19 +248,44 @@
     write('precision-context', `Table 1. ${integers.format(state.n)} observations · ${design.join(' · ')}`);
     write('precision-comparison', labels[state.comparison]);
     const rows = precisionFields.map(([label, key, format]) => (
-      resultRow(label, format(view.baseline[key]), format(view.comparison[key]))
+      resultRow(label, format(view.baseline[key], view.baseline), format(view.comparison[key], view.comparison))
     ));
     element('precision-rows').replaceChildren(...rows);
+    element('precision-zero-note').hidden = ![view.baseline, view.comparison].some(row => (
+      row.cover_count === 0 || row.centered_cover_count === 0
+    ));
   }
 
   function showFixed() {
-    const view = lab.summarize(data, state);
     const size = integers.format(state.n);
+    const error = element('fixed-error');
     write('sample-size-value', size);
     element('sample-size').setAttribute('aria-valuetext', `${size} observations`);
-    drawChart(view);
-    showBias(view);
-    showPrecision(view);
+    try {
+      const view = lab.summarize(data, state);
+      const baseline = lab.plotPoints(data, state, 'cancelling');
+      const comparison = lab.plotPoints(data, state, state.comparison);
+      if ([baseline, comparison].some(points => points.length !== sizes.length
+        || points.some(({ n }, index) => n !== sizes[index]))) {
+        throw new Error('Incomplete series in study results.');
+      }
+      fixedResults.forEach(result => { result.hidden = false; });
+      drawChart(view, baseline, comparison);
+      showBias(view);
+      showPrecision(view);
+      if (isInitialView()) fixedHero(view);
+      fixedAvailable = true;
+      error.hidden = true;
+      error.textContent = '';
+    } catch {
+      fixedAvailable = false;
+      fixedResults.forEach(result => { result.hidden = true; });
+      const overlap = element('overlap').selectedOptions[0].textContent.toLowerCase();
+      const rate = element('rate').selectedOptions[0].textContent;
+      error.hidden = false;
+      error.textContent = `Fixed-model results are unavailable for ${size} observations with ${overlap} overlap `
+        + `and ${rate.toLowerCase()} nuisance errors. Choose another setting or run make all to regenerate the data.`;
+    }
   }
 
   function setOptions(select, values, initial) {
@@ -244,14 +298,7 @@
   }
 
   function refitCoverage(row, model) {
-    const hits = row[`cover_count_${model}`];
-    const replicates = row.reps_subset;
-    const interval = lab.coverageFromCounts(hits, replicates);
-    if (replicates > 0 && hits === 0) {
-      const upper = (100 * interval.upper).toFixed(3);
-      return `0/${integers.format(replicates)} hits (95% Wilson upper ${upper}%)`;
-    }
-    return formats.percent(interval.coverage);
+    return simulatedCoverage(row[`cover_count_${model}`], row.reps_subset);
   }
 
   const refitFields = [
@@ -265,6 +312,12 @@
     ['U-only coverage with estimated first-order SE', row => refitCoverage(row, 'feasible_u')],
     ['U-only mean estimated first-order SE', row => formats.four(row.mean_se_feasible_u)],
     ['U-only coverage with oracle first-order SE', row => formats.percent(row.coverage_if_u)],
+    ['U-only coverage with fitted q(U)', row => row.cover_count_group_propensity_u === undefined ? '—' : refitCoverage(row, 'group_propensity_u')],
+    ['Coverage change from fitting q(U)', row => {
+      const change = formats.points(row.coverage_diff_group_vs_original_u);
+      const mcse = formats.points(row.paired_mcse_group_vs_original_u);
+      return mcse === '—' ? change : `${change} ± ${mcse} MCSE`;
+    }],
     ['Coverage when choosing by validation MSE', row => formats.percent(row.mse_selected_coverage)],
     ['V-only chosen by validation MSE', row => formats.percent(row.mse_selected_v_rate)],
   ];
@@ -280,6 +333,27 @@
       const pair = `${formats.percent(row.tie_rate)} (${counts})`;
       return resultRow(integers.format(row.validation_n), String(row.mse_tolerance), pair);
     }));
+  }
+
+  function showIndependentRefit() {
+    const rows = data.refitIndependentPropensity ?? [];
+    const all = rows.find(row => row.subset === 'all');
+    const both = rows.find(row => row.subset === 'tie');
+    const population = data.refitIndependentPopulation?.find(row => row.candidate === 'u');
+    if (!all || !population) return;
+    write('independent-losses', `Each candidate fits both nuisances with its own covariate. Both population projections `
+      + `have outcome MSE ${formats.four(population.factual_mse)} and Brier score ${formats.four(population.brier)}.`);
+    write('independent-gates', `${integers.format(all.tie_count)} of ${integers.format(all.reps_total)} replicates passed both validation gates. `
+      + `Absolute loss differences may be at most ${all.mse_tolerance} for MSE and ${all.brier_tolerance} for Brier. `
+      + `The MSE gate excluded ${formats.percent(all.mse_fail_rate)} of all replicates and the Brier gate excluded `
+      + `${formats.percent(all.brier_fail_rate)}. A replicate can fail both.`);
+    write('independent-caption', `Table 4. Simulated Wald coverage with ${integers.format(all.n)} estimation `
+      + `observations and ${integers.format(all.validation_n)} validation observations.`);
+    const candidates = [['U-only with q(U)', 'u'], ['V-only with q(V)', 'v']];
+    element('independent-rows').replaceChildren(...candidates.map(([label, model]) => (
+      resultRow(label, refitCoverage(all, model), both?.reps_subset > 0 ? refitCoverage(both, model) : '—')
+    )));
+    element('refit-independent').hidden = false;
   }
 
   function showRefit() {
@@ -324,8 +398,6 @@
   }
 
   try {
-    fixedHero();
-    const sizes = lab.plotPoints(data, state, 'cancelling').map(point => point.n);
     const slider = element('sample-size');
     slider.max = sizes.length - 1;
     slider.value = sizes.indexOf(state.n);
@@ -347,8 +419,8 @@
     });
     showFixed();
     new ResizeObserver(() => {
-      if (Math.round(element('coverage-plot').clientWidth) !== chartWidth) {
-        drawChart(lab.summarize(data, state));
+      if (fixedAvailable && Math.round(element('coverage-plot').clientWidth) !== chartWidth) {
+        showFixed();
       }
     }).observe(element('coverage-plot'));
 
@@ -361,11 +433,13 @@
     } else {
       write('refit-ties', 'Refitted results are unavailable. Run make all to regenerate the complete study data.');
     }
+    showIndependentRefit();
     bindDownload('download-fixed', data.coverage, 'fixed_coverage.csv');
     bindDownload('download-paired', data.paired, 'fixed_pairs.csv');
     bindDownload('download-strata', data.strata, 'fixed_strata.csv');
     bindDownload('download-refit', data.refit, 'refit_summary.csv');
     bindDownload('download-sensitivity', data.refitSensitivity, 'refit_sensitivity.csv');
+    bindDownload('download-independent', data.refitIndependentPropensity, 'refit_independent_propensity.csv');
   } catch (error) {
     element('data-error').hidden = false;
     element('data-error').textContent = error.message;

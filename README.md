@@ -4,7 +4,7 @@
 
 <sub>Coverage of nominal 95% intervals for the average treatment effect (ATE), from paired simulations with equal outcome prediction losses in each stratum and treatment arm.</sub>
 
-Equal Loss studies how the direction of outcome prediction errors affects augmented inverse probability weighting (AIPW). At **4,000 observations**, the interval covered the true ATE in **95.25%** of simulations with cancelling errors and **1.00%** with reinforcing errors. The [interactive article](docs/index.html) lets you vary overlap, error rates and sign patterns in the same experiment. [Fixed-model results](validation/fixed_coverage.csv)
+Equal Loss studies how the direction of outcome prediction errors affects augmented inverse probability weighting (AIPW). With better overlap and **4,000 observations**, changing the error signs alone produced a **94.25-percentage-point** coverage gap. Vary overlap, error rates and sign patterns to see when the gap persists. [Interactive article](docs/index.html) · [Fixed-model results](validation/fixed_coverage.csv)
 
 ## Installation
 
@@ -42,7 +42,9 @@ All rates use common draws at the same sample size and overlap, so the coincidin
 
 With good overlap at **4,000 observations**, **60.85%** of paired runs meet the declared independent-validation loss tolerances. In that subset, the two prespecified candidates cover **92.63%** and **28.95%**, a **63.68-point** gap with paired Monte Carlo standard error **0.91 points**. Under weak overlap, one of those candidates has zero limiting bias, yet its average score standard error is **0.03174** versus empirical estimator SD **0.05915** across all runs at that sample size. Using the exact first-order variance in the simulation raises its coverage to **94.63%**. [Refit results](validation/refit_summary.csv) · [Perturbation](validation/refit_perturbed.csv) · [Refit figure](validation/refit.png)
 
-The feasible U-only interval uses the opposite fold to estimate the group propensity for its standard error and keeps the original point estimate. Under weak overlap at that same sample size, its coverage is **94.93%**, compared with **70.68%** for the ordinary score interval. With better overlap and the same MSE tolerance, increasing the independent validation sample from **500** to **20,000** changes the near-tie rate from **32.98%** to **97.50%**. These candidates share propensity predictions, so the Brier comparison always passes. [Feasible coverage](validation/refit_summary.csv) · [Validation sensitivity](validation/refit_sensitivity.csv)
+Under weak overlap, the feasible U-only interval uses a fold-fitted group propensity for its standard error and keeps the original point estimate. Coverage is **94.93%** using that standard error and **94.67%** when also using the group propensity for the point estimate, compared with **70.68%** for the ordinary interval on the same runs. In a separate seeded benchmark, the empirical sandwich and fold-preserving full-refit bootstrap each cover in **948/1,000** runs. [Propensity comparison](validation/refit_summary.csv) · [Sandwich and bootstrap benchmark](validation/refit_bootstrap.csv)
+
+In the shared-propensity design, the validation Brier comparison always passes. A separate experiment fits two different propensity models with the same population Brier risk. Among **1,755** pairs passing both validation gates, ordinary intervals cover in **1,669** U-only runs and **0** V-only runs. The Wilson upper bound for the zero count is **0.218%**. [Validation sensitivity](validation/refit_sensitivity.csv) · [Separate propensity experiment](validation/refit_independent_propensity.csv)
 
 ## Limitations
 
