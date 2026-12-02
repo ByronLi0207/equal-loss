@@ -116,19 +116,23 @@ make_figures <- function(validation, figures) {
     figure_text(0.51, 0.186, "Observations per simulation", 0.93, figure_dek, adj = c(0.5, 0.5))
   })
 
-  with_figure(file.path(figures, "cover.png"), 1200, title, subtitle, note, fixed_sources, function() {
+  cover_subtitle <- c(sprintf("Share of %s paired runs in which the nominal %.0f%% AIPW interval covered the true effect.",
+                              figure_count(focal$replicates[1L]), 100 * nominal),
+                     sprintf("Fixed nuisance models with better overlap and %s observations in each run.",
+                             figure_count(focus_n)))
+  with_figure(file.path(figures, "cover.png"), 1200, title, cover_subtitle, note, fixed_sources, function() {
     limits <- c(0.278, 0.871)
     x <- function(rate) limits[1L] + rate * diff(limits)
     ticks <- c(0, 0.25, 0.50, 0.75, 1)
     for (value in ticks) {
-      graphics::segments(x(value), 0.273, x(value), 0.682, col = figure_grid, lty = 3, lwd = 0.8)
-      figure_text(x(value), 0.237, sprintf("%.0f%%", 100 * value), 1.1, figure_note, adj = c(0.5, 0.5))
+      graphics::segments(x(value), 0.309, x(value), 0.647, col = figure_grid, lty = 3, lwd = 0.8)
+      figure_text(x(value), 0.267, sprintf("%.0f%%", 100 * value), 1.1, figure_note, adj = c(0.5, 0.5))
     }
-    graphics::segments(x(nominal), 0.273, x(nominal), 0.682, col = figure_dek, lty = 2, lwd = 1.05)
-    figure_text(x(nominal) - 0.009, 0.676, sprintf("Nominal coverage, %.0f%%", 100 * nominal),
+    graphics::segments(x(nominal), 0.309, x(nominal), 0.647, col = figure_dek, lty = 2, lwd = 1.05)
+    figure_text(x(nominal) - 0.009, 0.641, sprintf("Nominal coverage, %.0f%%", 100 * nominal),
                 1.01, figure_dek, adj = c(1, 0.5))
     for (i in c(1L, 3L)) {
-      center <- if (i == 1L) 0.572 else 0.379
+      center <- if (i == 1L) 0.548 else 0.413
       end <- x(focal$coverage[i])
       graphics::rect(x(0), center - 0.039, end, center + 0.039, col = c(figure_light, figure_ink, figure_blue)[i], border = NA)
       figure_text(x(0) - 0.011, center, paste(pattern_labels[i], "errors"), 1.12, adj = c(1, 0.5))

@@ -19,6 +19,7 @@ error_mentions(aipw_score(Inf, 1, .5, 1, 2), "finite")
 error_mentions(aipw_score(numeric(0), integer(0), numeric(0), numeric(0), numeric(0)), "non-empty")
 near(aipw_stratum_bias(1, .25, .5, 1, -.5), .25)
 near(aipw_stratum_bias(1, .5, .5, 2, -2), 0)
+near(aipw_stratum_bias(1, 1e-200, 1e-200, 0, 1e200), 0)
 error_mentions(aipw_stratum_bias(.8, .25, .5, 1, -.5), "sum to one")
 error_mentions(aipw_stratum_bias(1, 1.01, .5, 1, -.5), "between zero and one")
 
@@ -57,6 +58,13 @@ near(m0$variance - m2$variance, m2$bias^2)
 near(m2$variance, m2$conditional_variance)
 near(sum(m2$atoms$weight * m2$atoms$score) - m2$truth, m2$bias)
 
+rare <- data.frame(stratum = "A", w = 1, e = 1e-200, q = 1e-200,
+                   m0 = 0, m1 = 1, d0 = 0, d1 = 0)
+rare_moments <- fixed_moments(rare)
+near(rare_moments$variance / 1e200, 1)
+near(rare_moments$conditional_variance / 1e200, 1)
+near(rare_moments$score_sd / 1e100, 1)
+
 propensity_oracle <- reinforcing
 propensity_oracle$q <- propensity_oracle$e
 near(fixed_moments(propensity_oracle)$bias, 0)
@@ -80,7 +88,18 @@ biases <- apply(independent_signs, 1L, function(signs) {
 })
 near(range(biases), c(-m2$envelope, m2$envelope))
 
+# An overall factual loss budget allows its error to move across cells.
+budget <- factual_mse_bias_bound(1, .25, .5, .04)
+near(budget$bias_bound, sqrt(.04 * .25^2 * (1 / (.25 * .5^2) + 1 / (.75 * .5^2))))
+near(.75 * budget$d0^2 + .25 * budget$d1^2, .04)
+near(aipw_stratum_bias(1, .25, .5, budget$d0, budget$d1), budget$bias_bound)
+near(factual_mse_bias_bound(1, .5, .5, .04)$bias_bound, 0)
+near(factual_mse_bias_bound(1, .25, .5, 0)$d1, 0)
+error_mentions(factual_mse_bias_bound(1, .25, .5, -1), "nonnegative")
+error_mentions(factual_mse_bias_bound(1, 0, .5, .04), "interior")
+
 if (file.exists("analysis/fixed_study.R")) {
+  source("R/diagnostics.R")
   source("analysis/fixed_study.R")
   out_dir <- tempfile("fixed-study-")
   study <- run_fixed_study(out_dir, replicates = 20L, seed = 45L, sample_sizes = c(250L, 500L))
@@ -96,7 +115,26 @@ if (file.exists("analysis/fixed_study.R")) {
     near(coverage_diff, (baseline_only - comparison_only) / replicates)
     contrast_variance <- (baseline_only + comparison_only - replicates * coverage_diff^2) / (replicates - 1)
     near(paired_mcse, sqrt(contrast_variance / replicates))
+    near(centered_both_covered + centered_baseline_only + centered_comparison_only + centered_neither_covered, replicates)
+    near(centered_coverage_diff, (centered_baseline_only - centered_comparison_only) / replicates)
+    centered_variance <- (centered_baseline_only + centered_comparison_only -
+                          replicates * centered_coverage_diff^2) / (replicates - 1)
+    near(centered_paired_mcse, sqrt(centered_variance / replicates))
   })
+  anchors <- subset(study$coverage, n == 250L)
+  groups <- split(anchors, list(anchors$overlap, anchors$alignment))
+  for (group in groups) {
+    stopifnot(length(unique(group$cover_count)) == 1L,
+              length(unique(group$centered_cover_count)) == 1L,
+              length(unique(group$mean_se)) == 1L)
+  }
+  risk <- study$risk_bounds
+  near(risk$excess_mse, risk$attained_excess_mse)
+  near(risk$bias_bound, risk$attained_bias)
+  stopifnot(nrow(study$critical_limit) == 6L, all(study$critical_limit$shift_error < .0001))
+  near(study$arm_signs$bias[1L], study$arm_signs$bias[2L])
+  near(study$arm_signs$excess_mse[1L], study$arm_signs$excess_mse[2L])
+  stopifnot(abs(diff(study$arm_signs$score_sd)) > .001)
   unlink(out_dir, recursive = TRUE)
 }
 cat("Fixed-design numerical and input checks passed.\n")

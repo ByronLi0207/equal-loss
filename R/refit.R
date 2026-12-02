@@ -1,15 +1,19 @@
 # Two-fold refits with prespecified arm-specific outcome regressions.
 refit_design <- function(overlap = c("good", "weak"),
-                         mse_tolerance = 0.005, brier_tolerance = 0.005, v_scale = 1) {
+                         mse_tolerance = 0.005, brier_tolerance = 0.005, v_scale = 1,
+                         effect_modifier = 0) {
   overlap <- match.arg(overlap)
   nonnegative_scalar <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x) && x >= 0
   if (!nonnegative_scalar(mse_tolerance) || !nonnegative_scalar(brier_tolerance)) {
     stop("Validation loss tolerances must be finite nonnegative scalars.")
   }
   if (!nonnegative_scalar(v_scale)) stop("The V signal scale must be a finite nonnegative scalar.")
+  if (!is.numeric(effect_modifier) || length(effect_modifier) != 1L || !is.finite(effect_modifier)) {
+    stop("The U effect modifier must be a finite scalar.")
+  }
   s <- if (overlap == "good") 0.20 else 0.42
   b <- 0.10
-  c <- v_scale * b * sqrt(1 - 4 * s^2)
+  c <- v_scale * sqrt(mean(c(b, b + effect_modifier)^2)) * sqrt(1 - 4 * s^2)
   tau <- 1
   cells <- expand.grid(u = c(-1, 1), v = c(-1, 1))
   cells$mass <- 1 / nrow(cells)
@@ -17,11 +21,11 @@ refit_design <- function(overlap = c("good", "weak"),
   atoms <- expand.grid(cell = seq_len(nrow(cells)), a = 0:1, noise = c(-1, 1))
   atoms$u <- cells$u[atoms$cell]
   atoms$v <- cells$v[atoms$cell]
-  atoms$y <- b * atoms$u + c * atoms$v + tau * atoms$a + atoms$noise
+  atoms$y <- b * atoms$u + c * atoms$v + (tau + effect_modifier * atoms$u) * atoms$a + atoms$noise
   e <- cells$e[atoms$cell]
   atoms$probability <- cells$mass[atoms$cell] * ifelse(atoms$a == 1, e, 1 - e) / 2
   list(overlap = overlap, cells = cells, atoms = atoms, s = s, b = b, c = c,
-       tau = tau, coverage_level = 0.95, mse_tolerance = mse_tolerance,
+       tau = tau, effect_modifier = effect_modifier, coverage_level = 0.95, mse_tolerance = mse_tolerance,
        brier_tolerance = brier_tolerance, v_scale = v_scale)
 }
 
@@ -30,6 +34,21 @@ refit_model_groups <- function(design, candidate) {
   if (candidate == "u") return(cells$u)
   if (candidate == "v") return(cells$v)
   seq_len(nrow(cells))
+}
+
+refit_propensity <- function(counts, design, cell_groups) {
+  atoms <- design$atoms
+  q <- matrix(NA_real_, nrow(design$cells), ncol(counts))
+  for (group in unique(cell_groups)) {
+    idx <- cell_groups == group
+    in_group <- idx[atoms$cell]
+    group_total <- colSums(counts[in_group, , drop = FALSE])
+    group_treated <- colSums(counts[in_group & atoms$a == 1, , drop = FALSE])
+    # Jeffreys smoothing keeps the predicted propensity interior, including empty cells.
+    rate <- (group_treated + 0.5) / (group_total + 1)
+    q[idx, ] <- rep(rate, each = sum(idx))
+  }
+  q
 }
 
 refit_fit <- function(counts, design, candidate = c("u", "v", "correct")) {
@@ -66,16 +85,7 @@ refit_fit <- function(counts, design, candidate = c("u", "v", "correct")) {
     list(fitted = fitted, fallback = fallback)
   }
   prop_group <- if (candidate == "correct") cell_groups else rep(1, nrow(design$cells))
-  q <- matrix(NA_real_, nrow(design$cells), ncol(counts))
-  for (group in unique(prop_group)) {
-    idx <- prop_group == group
-    in_group <- idx[atoms$cell]
-    group_total <- colSums(counts[in_group, , drop = FALSE])
-    group_treated <- colSums(counts[in_group & arm == 1, , drop = FALSE])
-    # Jeffreys smoothing keeps every estimated propensity inside the open unit interval.
-    estimate <- (group_treated + 0.5) / (group_total + 1)
-    q[idx, ] <- rep(estimate, each = sum(idx))
-  }
+  q <- refit_propensity(counts, design, prop_group)
   m0 <- outcome_model(0)
   m1 <- outcome_model(1)
   list(q = q, m0 = m0$fitted, m1 = m1$fitted, fallback = m0$fallback | m1$fallback)
@@ -97,23 +107,24 @@ refit_population <- function(design) {
   atoms <- design$atoms
   p <- atoms$probability
   truth_m0 <- with(cells, design$b * u + design$c * v)
+  effect <- design$tau + design$effect_modifier * cells$u
   sd_at <- function(score) sqrt(sum(p * (score - sum(p * score))^2))
   rows <- lapply(c("u", "v", "correct"), function(candidate) {
     if (candidate == "u") {
       m0 <- design$b * cells$u
-      m1 <- m0 + design$tau
+      m1 <- m0 + effect
     } else if (candidate == "v") {
       m0 <- design$c * cells$v - 2 * design$b * design$s
-      m1 <- design$c * cells$v + design$tau + 2 * design$b * design$s
+      m1 <- design$c * cells$v + design$tau + 2 * (design$b + design$effect_modifier) * design$s
     } else {
       m0 <- truth_m0
-      m1 <- truth_m0 + design$tau
+      m1 <- truth_m0 + effect
     }
     q <- if (candidate == "correct") cells$e else rep(0.5, nrow(cells))
     fit <- list(m0 = matrix(m0), m1 = matrix(m1), q = matrix(q))
     moment <- refit_atom_scores(atoms, fit)
     center <- sum(p * moment$score)
-    bias <- if (candidate == "v") 4 * design$b * design$s else 0
+    bias <- if (candidate == "v") 2 * design$s * (2 * design$b + design$effect_modifier) else 0
     # Outcome estimation within U changes the first-order variance when the working
     # propensity is pooled. The added training term replaces q by e(U) in the score.
     adjusted <- moment$score
@@ -138,9 +149,14 @@ refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, popul
   n_one <- colSums(fold_one)
   n_two <- colSums(fold_two)
   n <- n_one + n_two
-  estimate <- (colSums(fold_one * one$score) + colSums(fold_two * two$score)) / n
-  second <- (colSums(fold_one * one$score^2) + colSums(fold_two * two$score^2)) / n
-  se <- sqrt(pmax(second - estimate^2, 0) / (n - 1))
+  score_moments <- function(score_one, score_two) {
+    mean_score <- (colSums(fold_one * score_one) + colSums(fold_two * score_two)) / n
+    mean_square <- (colSums(fold_one * score_one^2) + colSums(fold_two * score_two^2)) / n
+    list(mean = mean_score, se = sqrt(pmax(mean_square - mean_score^2, 0) / (n - 1)))
+  }
+  moments <- score_moments(one$score, two$score)
+  estimate <- moments$mean
+  se <- moments$se
   z <- stats::qnorm((1 + design$coverage_level) / 2)
   error <- estimate - design$tau
   holdout_loss <- function(name) {
@@ -148,29 +164,40 @@ refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, popul
     loss_two <- colSums(holdout * two[[name]])
     (n_one * loss_one + n_two * loss_two) / (colSums(holdout) * n)
   }
-  list(estimate = estimate, se = se, width = 2 * z * se,
-       coverage = abs(error) <= z * se,
-       coverage_if = abs(error) <= z * population$if_sd / sqrt(n),
-       coverage_centered_if = abs(error - population$bias) <= z * population$if_sd / sqrt(n),
-       mse = holdout_loss("squared_error"), brier = holdout_loss("brier"),
-       fallback = predict_one$fallback | predict_two$fallback)
+  result <- list(estimate = estimate, se = se, width = 2 * z * se,
+                 coverage = abs(error) <= z * se,
+                 coverage_if = abs(error) <= z * population$if_sd / sqrt(n),
+                 coverage_centered_if = abs(error - population$bias) <= z * population$if_sd / sqrt(n),
+                 mse = holdout_loss("squared_error"), brier = holdout_loss("brier"),
+                 fallback = predict_one$fallback | predict_two$fallback)
+  if (candidate == "u") {
+    # Estimating the U-stratum arm means changes the residual weights in the
+    # influence function. Estimate these weights in the opposite fold for the SE.
+    # Keep the original pooled-propensity score as the center of the interval.
+    predict_one$q <- refit_propensity(fold_two, design, design$cells$u)
+    predict_two$q <- refit_propensity(fold_one, design, design$cells$u)
+    adjusted_one <- refit_atom_scores(design$atoms, predict_one)$score
+    adjusted_two <- refit_atom_scores(design$atoms, predict_two)$score
+    result$se_feasible <- score_moments(adjusted_one, adjusted_two)$se
+    result$coverage_feasible <- abs(error) <= z * result$se_feasible
+  }
+  result
 }
 
-refit_replications <- function(design, n, reps, validation_n = 2000L) {
-  whole_with_minimum <- function(x, minimum) {
-    is.numeric(x) && length(x) == 1L && is.finite(x) && x >= minimum &&
-      x == floor(x) && x <= .Machine$integer.max
-  }
-  if (!whole_with_minimum(n, 2) || !whole_with_minimum(reps, 1) ||
-      !whole_with_minimum(validation_n, 1)) {
+refit_valid_counts <- function(x, minimum) {
+  is.numeric(x) && length(x) > 0L && all(is.finite(x) & x >= minimum &
+                                        x == floor(x) & x <= .Machine$integer.max)
+}
+
+refit_validate_simulation <- function(n, reps, validation_n) {
+  if (length(n) != 1L || length(reps) != 1L || !refit_valid_counts(n, 2) ||
+      !refit_valid_counts(reps, 1) || !refit_valid_counts(validation_n, 1)) {
     stop("Sample and repetition counts must be whole numbers with two nonempty training folds.")
   }
+}
+
+refit_draws <- function(design, fold_one, fold_two, holdout, validation_n) {
   population <- refit_population(design)
-  p <- design$atoms$probability
-  n_one <- n %/% 2
-  fold_one <- stats::rmultinom(reps, n_one, p)
-  fold_two <- stats::rmultinom(reps, n - n_one, p)
-  holdout <- stats::rmultinom(reps, validation_n, p)
   columns <- lapply(seq_len(nrow(population)), function(i) {
     suffix <- population$candidate[i]
     values <- refit_evaluate(fold_one, fold_two, holdout, design, suffix, population[i, ])
@@ -182,6 +209,28 @@ refit_replications <- function(design, n, reps, validation_n = 2000L) {
     abs(draws$brier_u - draws$brier_v) <= design$brier_tolerance
   attr(draws, "validation_n") <- validation_n
   draws
+}
+
+refit_replications <- function(design, n, reps, validation_n = 2000L) {
+  refit_validate_simulation(n, reps, validation_n)
+  if (length(validation_n) != 1L) stop("Provide one validation sample size.")
+  p <- design$atoms$probability
+  n_one <- n %/% 2
+  fold_one <- stats::rmultinom(reps, n_one, p)
+  fold_two <- stats::rmultinom(reps, n - n_one, p)
+  holdout <- stats::rmultinom(reps, validation_n, p)
+  refit_draws(design, fold_one, fold_two, holdout, validation_n)
+}
+
+refit_wilson_interval <- function(hits, count) {
+  if (count == 0L) return(c(lower = NA_real_, upper = NA_real_))
+  z <- stats::qnorm(0.975)
+  rate <- hits / count
+  denominator <- 1 + z^2 / count
+  center <- (rate + z^2 / (2 * count)) / denominator
+  half_width <- z * sqrt((rate * (1 - rate) + z^2 / (4 * count)) / count) / denominator
+  c(lower = if (hits == 0L) 0 else center - half_width,
+    upper = if (hits == count) 1 else center + half_width)
 }
 
 refit_summarize <- function(draws, design, n) {
@@ -196,6 +245,9 @@ refit_summarize <- function(draws, design, n) {
     mean_when_present <- function(x) if (count) mean(x) else NA_real_
     sd_when_replicated <- function(x) if (count >= 2L) stats::sd(x) else NA_real_
     paired <- as.numeric(sample$coverage_u) - as.numeric(sample$coverage_v)
+    # The validation rule picks the smaller factual MSE. An exact numerical tie picks U.
+    choose_v <- sample$mse_v < sample$mse_u
+    selected_coverage <- ifelse(choose_v, sample$coverage_v, sample$coverage_u)
     common <- list(overlap = design$overlap, n = n, validation_n = validation_n,
                    subset = subset, reps_total = total, reps_subset = count, tie_count = ties,
                    tie_rate = rate, tie_mcse = sqrt(rate * (1 - rate) / total),
@@ -204,12 +256,22 @@ refit_summarize <- function(draws, design, n) {
                    both_covered = sum(sample$coverage_u & sample$coverage_v),
                    neither_covered = sum(!sample$coverage_u & !sample$coverage_v),
                    coverage_diff = mean_when_present(paired),
-                   paired_mcse = sd_when_replicated(paired) / sqrt(count))
+                   paired_mcse = sd_when_replicated(paired) / sqrt(count),
+                   coverage_feasible_u = mean_when_present(sample$coverage_feasible_u),
+                   cover_count_feasible_u = sum(sample$coverage_feasible_u),
+                   mean_se_feasible_u = mean_when_present(sample$se_feasible_u),
+                   mse_selected_v_count = sum(choose_v),
+                   mse_selected_v_rate = mean_when_present(choose_v),
+                   mse_selected_cover_count = sum(selected_coverage),
+                   mse_selected_coverage = mean_when_present(selected_coverage))
     fields <- lapply(c("u", "v", "correct"), function(candidate) {
       col <- function(name) sample[[paste(name, candidate, sep = "_")]]
+      hits <- sum(col("coverage"))
       coverage <- mean_when_present(col("coverage"))
-      metrics <- list(cover_count = sum(col("coverage")), coverage = coverage,
+      wilson <- refit_wilson_interval(hits, count)
+      metrics <- list(cover_count = hits, coverage = coverage,
                       coverage_mcse = sqrt(coverage * (1 - coverage) / count),
+                      coverage_wilson_lower = wilson[["lower"]], coverage_wilson_upper = wilson[["upper"]],
                       coverage_if = mean_when_present(col("coverage_if")),
                       coverage_centered_if = mean_when_present(col("coverage_centered_if")),
                       bias = mean_when_present(col("estimate") - design$tau),
@@ -222,4 +284,34 @@ refit_summarize <- function(draws, design, n) {
     as.data.frame(c(common, do.call(c, fields)))
   }
   rbind(summarize_subset("all", rep(TRUE, total)), summarize_subset("tie", draws$tie))
+}
+
+refit_sensitivity <- function(design, n, reps, validation_sizes, mse_tolerances) {
+  refit_validate_simulation(n, reps, validation_sizes)
+  if (is.unsorted(validation_sizes, strictly = TRUE)) stop("Validation sizes must be strictly increasing.")
+  if (!is.numeric(mse_tolerances) || length(mse_tolerances) == 0L ||
+      any(!is.finite(mse_tolerances) | mse_tolerances < 0)) {
+    stop("Provide at least one finite nonnegative MSE tolerance.")
+  }
+  p <- design$atoms$probability
+  n_one <- n %/% 2
+  fold_one <- stats::rmultinom(reps, n_one, p)
+  fold_two <- stats::rmultinom(reps, n - n_one, p)
+  holdout <- matrix(0L, nrow = length(p), ncol = reps)
+  increments <- diff(c(0, validation_sizes))
+  results <- vector("list", length(validation_sizes))
+  for (index in seq_along(validation_sizes)) {
+    # Independent increments make the validation draws nested within each repetition.
+    holdout <- holdout + stats::rmultinom(reps, increments[index], p)
+    draws <- refit_draws(design, fold_one, fold_two, holdout, validation_sizes[index])
+    mse_gap <- abs(draws$mse_u - draws$mse_v)
+    brier_gap <- abs(draws$brier_u - draws$brier_v)
+    rows <- lapply(mse_tolerances, function(tolerance) {
+      design$mse_tolerance <- tolerance
+      draws$tie <- mse_gap <= tolerance & brier_gap <= design$brier_tolerance
+      subset(refit_summarize(draws, design, n), subset == "tie")
+    })
+    results[[index]] <- do.call(rbind, rows)
+  }
+  do.call(rbind, results)
 }

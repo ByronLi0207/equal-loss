@@ -31,9 +31,63 @@ aipw_stratum_bias <- function(w, e, q, d0, d1) {
   }
   if (any(e < 0 | e > 1)) stop("True propensities must be between zero and one.", call. = FALSE)
   strict_propensity(q)
-  bias <- w * (q - e) * (d1 / q + d0 / (1 - q))
+  difference <- q - e
+  arm_bias <- function(error, propensity) {
+    active <- which(w > 0 & difference != 0 & error != 0)
+    result <- numeric(length(w))
+    result[active] <- w[active] * (difference[active] / propensity[active]) * error[active]
+    # Recover a finite product if an intermediate ratio overflowed or a product underflowed.
+    extreme <- active[!is.finite(result[active]) | result[active] == 0]
+    result[extreme] <- sign(difference[extreme]) * sign(error[extreme]) * exp(
+      log(w[extreme]) + log(abs(difference[extreme])) + log(abs(error[extreme])) - log(propensity[extreme])
+    )
+    result
+  }
+  bias <- arm_bias(d1, q) + arm_bias(d0, 1 - q)
   if (any(!is.finite(bias))) stop("The bias is outside the finite numeric range.", call. = FALSE)
   bias
+}
+
+# Maximize absolute bias on a shell of fixed factual excess squared-error risk.
+factual_mse_bias_bound <- function(w, e, q, excess_mse) {
+  finite_vectors(list(w, e, q))
+  if (any(w < 0) || abs(sum(w) - 1) > 1e-12 || any(e <= 0 | e >= 1)) {
+    stop("The risk bound requires probability weights and interior true propensities.", call. = FALSE)
+  }
+  strict_propensity(q)
+  if (!is.numeric(excess_mse) || length(excess_mse) != 1L ||
+      !is.finite(excess_mse) || excess_mse < 0) {
+    stop("excess_mse must be a finite nonnegative scalar.", call. = FALSE)
+  }
+  active <- which(w > 0)
+  w_root <- sqrt(w[active])
+  e <- e[active]
+  q <- q[active]
+  root_mass0 <- w_root * sqrt(1 - e)
+  root_mass1 <- w_root * sqrt(e)
+  gradient <- c(w_root * ((q - e) / (1 - q)) / sqrt(1 - e),
+                w_root * ((q - e) / q) / sqrt(e))
+  scale <- max(abs(gradient))
+  if (!is.finite(scale)) stop("Risk gradient is outside the finite numeric range.", call. = FALSE)
+  norm <- 0
+  direction <- numeric(length(gradient))
+  if (scale > 0) {
+    direction <- gradient / scale
+    norm <- sqrt(sum(direction^2))
+    direction <- direction / norm
+  } else {
+    # Every direction attains a zero bound when both propensities coincide.
+    direction[1L] <- 1
+  }
+  scaled_errors <- sqrt(excess_mse) * direction
+  d0 <- d1 <- numeric(length(w))
+  d0[active] <- head(scaled_errors, length(active)) / root_mass0
+  d1[active] <- tail(scaled_errors, length(active)) / root_mass1
+  bound <- scale * (sqrt(excess_mse) * norm)
+  if (!all(is.finite(c(bound, d0, d1)))) {
+    stop("The attainable risk bound is outside the finite numeric range.", call. = FALSE)
+  }
+  list(bias_bound = bound, d0 = d0, d1 = d1)
 }
 
 fixed_design <- function(n = 4000L, overlap = c("good", "weak"),
@@ -72,7 +126,7 @@ fixed_moments <- function(design) {
   finite_vectors(as.list(design[setdiff(required, "stratum")]))
   bias <- with(design, aipw_stratum_bias(w, e, q, d0, d1))
   truth <- with(design, sum(w * (m1 - m0)))
-  envelope <- with(design, sum(w * abs(q - e) * (abs(d1) / q + abs(d0) / (1 - q))))
+  envelope <- with(design, sum(aipw_stratum_bias(w, e, q, sign(q - e) * abs(d0), sign(q - e) * abs(d1))))
 
   # Directly enumerate the joint support of X, A and independent Rademacher noise.
   support <- expand.grid(index = seq_len(nrow(design)), treatment = 0:1, noise = c(-1, 1))
@@ -81,22 +135,29 @@ fixed_moments <- function(design) {
   y <- ifelse(a == 1, x$m1, x$m0) + support$noise
   g0 <- x$m0 + x$d0
   g1 <- x$m1 + x$d1
-  weight <- x$w * ifelse(a == 1, x$e, 1 - x$e) / 2
+  arm_mass <- ifelse(a == 1, x$e, 1 - x$e)
+  weight <- x$w * arm_mass / 2
+  root_weight <- sqrt(x$w) * sqrt(arm_mass) / sqrt(2)
   score <- aipw_score(y, a, x$q, g0, g1)
-  score_mean <- sum(weight * score)
-  score_variance <- sum(weight * (score - score_mean)^2)
+  scaled_score <- root_weight * score
+  score_mean <- sum(root_weight * scaled_score)
+  score_variance <- sum((scaled_score - root_weight * score_mean)^2)
 
   # An independent calculation from arm-conditional means and unit outcome variance.
+  root_mass0 <- with(design, sqrt(w) * sqrt(1 - e))
+  root_mass1 <- with(design, sqrt(w) * sqrt(e))
   conditional_mean0 <- with(design, (m1 + d1) - (m0 + d0) + d0 / (1 - q))
   conditional_mean1 <- with(design, (m1 + d1) - (m0 + d0) - d1 / q)
-  conditional_mean <- with(design, sum(w * ((1 - e) * conditional_mean0 + e * conditional_mean1)))
-  conditional_variance <- with(design, sum(w * (
-    (1 - e) * (1 / (1 - q)^2 + (conditional_mean0 - conditional_mean)^2) +
-    e * (1 / q^2 + (conditional_mean1 - conditional_mean)^2)
-  )))
-  mse <- sum(weight * (y - ifelse(a == 1, g1, g0))^2)
+  scaled_mean0 <- root_mass0 * conditional_mean0
+  scaled_mean1 <- root_mass1 * conditional_mean1
+  conditional_mean <- sum(root_mass0 * scaled_mean0 + root_mass1 * scaled_mean1)
+  # Multiplying by the square root of the arm mass before squaring preserves rare-arm moments.
+  conditional_variance <- sum((root_mass0 / (1 - design$q))^2 + (root_mass1 / design$q)^2 +
+                                (scaled_mean0 - root_mass0 * conditional_mean)^2 +
+                                (scaled_mean1 - root_mass1 * conditional_mean)^2)
+  mse <- sum((root_weight * (y - ifelse(a == 1, g1, g0)))^2)
   brier <- sum(weight * (a - x$q)^2)
-  conditional_mse <- with(design, sum(w * (1 + (1 - e) * d0^2 + e * d1^2)))
+  conditional_mse <- with(design, sum(w + (root_mass0 * d0)^2 + (root_mass1 * d1)^2))
   conditional_brier <- with(design, sum(w * (e * (1 - e) + (q - e)^2)))
   atoms <- data.frame(stratum = x$stratum, treatment = a, noise = support$noise,
                       weight = weight, score = score, y = y)

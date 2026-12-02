@@ -12,4 +12,5 @@
 "arm_sign_patterns","cancelling=++++,partial=+++-,reinforcing=++--"
 "enumerated_arm_sign_configurations","256"
 "overlaps","good=e(.12,.30,.70,.88),weak=e(.03,.12,.88,.97)"
-"random_stream_order","sample size varies first, then overlap, then nuisance rate"
+"random_stream_order","sample size varies first, then overlap"
+"panel_sharing","all rate and alignment choices share an outcome panel at each overlap and sample size"

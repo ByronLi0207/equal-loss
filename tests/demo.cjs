@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { summarize, plotPoints, pairedFromCounts } = require('../docs/lab.js');
+const { summarize, plotPoints, pairedFromCounts, coverageComparison, coverageFromCounts } = require('../docs/lab.js');
 
 const slice = { overlap: 'good', rate: 'fixed', n: 4000 };
 const shared = { ...slice, replicates: 10, truth: 1, nominal_coverage: 0.95, mse: 1.1225,
@@ -7,8 +7,8 @@ const shared = { ...slice, replicates: 10, truth: 1, nominal_coverage: 0.95, mse
   empirical_sd: 0.039, mean_se: 0.038, mean_width: 0.149, coverage_mcse: 0.1 };
 const data = {
   coverage: [
-    { ...shared, alignment: 'reinforcing', bias: 0.2, standardized_bias: 5.27, cover_count: 1, coverage: 0.1 },
-    { ...shared, alignment: 'cancelling', bias: 0, standardized_bias: 0, cover_count: 9, coverage: 0.9 },
+    { ...shared, alignment: 'reinforcing', bias: 0.2, standardized_bias: 5.27, cover_count: 1, coverage: 0.1, normal_coverage: 0.2 },
+    { ...shared, alignment: 'cancelling', bias: 0, standardized_bias: 0, cover_count: 9, coverage: 0.9, centered_coverage: 0.8 },
     { ...shared, n: 250, alignment: 'reinforcing', coverage: 0.7 },
     { ...shared, n: 250, alignment: 'cancelling', coverage: 0.95 },
     { ...shared, overlap: 'weak', alignment: 'reinforcing', coverage: 0.2 },
@@ -21,6 +21,7 @@ const data = {
   ],
   paired: [{ ...slice, baseline: 'cancelling', comparison: 'reinforcing', replicates: 10,
     both_covered: 1, baseline_only: 8, comparison_only: 0, neither_covered: 1,
+    centered_both_covered: 7, centered_baseline_only: 1, centered_comparison_only: 2, centered_neither_covered: 0,
     coverage_diff: 0.8, paired_mcse: Math.sqrt(1.6 / 90) }],
 };
 
@@ -43,5 +44,26 @@ assert.equal(paired.difference, 0.8);
 assert.ok(Math.abs(paired.mcse - Math.sqrt(1.6 / 90)) < 1e-15);
 assert.deepEqual(pairedFromCounts({ baseline_only: 0, comparison_only: 0, replicates: 10 }),
   { difference: 0, mcse: 0 });
+assert.deepEqual(pairedFromCounts({ baseline_only: 0, comparison_only: 0, replicates: 0 }),
+  { difference: null, mcse: null });
+assert.deepEqual(pairedFromCounts({ baseline_only: 0, comparison_only: 1, replicates: 1 }),
+  { difference: -1, mcse: null });
 assert.throws(() => pairedFromCounts({ baseline_only: 1, comparison_only: 1, replicates: 1 }), /paired/i);
-console.log('Demo model checks passed (fixed selection, signed sum, rate filter, chart metrics and paired MCSE).');
+assert.throws(() => pairedFromCounts({ baseline_only: 0, comparison_only: -1, replicates: 0 }), /paired/i);
+assert.throws(() => pairedFromCounts({ baseline_only: 0, comparison_only: 0.5, replicates: 1 }), /paired/i);
+
+assert.deepEqual(coverageComparison(view, 'coverage'), paired);
+assert.deepEqual(coverageComparison(view, 'normal_coverage'), { difference: 0.75, mcse: null });
+const centered = coverageComparison(view, 'centered_coverage');
+assert.equal(centered.difference, -0.1);
+assert.ok(Math.abs(centered.mcse - Math.sqrt(0.29 / 9)) < 1e-15);
+assert.throws(() => coverageComparison(view, 'wrong'), /unknown/i);
+
+const zero = coverageFromCounts(0, 6000);
+assert.equal(zero.coverage, 0);
+assert.equal(zero.lower, 0);
+assert.equal((100 * zero.upper).toFixed(3), '0.064');
+assert.equal(coverageFromCounts(6000, 6000).upper, 1);
+assert.deepEqual(coverageFromCounts(0, 0), { coverage: null, lower: null, upper: null });
+assert.throws(() => coverageFromCounts(1, 0), /coverage counts/i);
+console.log('Demo model checks passed (fixed selection, metric-specific comparisons, sparse pairs and Wilson bounds).');

@@ -56,6 +56,16 @@ off <- refit_population(refit_design("good", v_scale = 1.5))
 close_refit(off$factual_mse[1:2], c(1.0189, 1.0084))
 close_refit(off$bias[1:2], c(0, 0.08))
 
+# A binary effect modifier leaves the population ATE fixed and changes both arm risks.
+heterogeneous <- refit_design("weak", effect_modifier = 0.1)
+heterogeneous_refit <- refit_population(heterogeneous)
+close_refit(heterogeneous_refit$truth, rep(1, 3))
+close_refit(heterogeneous_refit$factual_mse, c(rep(1 + 0.025 * (1 - 4 * 0.42^2), 2), 1))
+close_refit(heterogeneous_refit$bias, c(0, 2 * 0.42 * (2 * 0.1 + 0.1), 0))
+close_refit(heterogeneous_refit$enumerated_bias, heterogeneous_refit$bias)
+close_refit(heterogeneous_refit$if_sd[1],
+            sqrt(0.1^2 + (1 + heterogeneous$c^2) / (0.25 - 0.42^2)))
+
 # Out-of-fold nuisances for a hand-expandable fixture and an independent holdout.
 design <- refit_design("weak")
 atoms <- design$atoms
@@ -65,6 +75,10 @@ holdout <- c(2, 1, 1, 3, 2, 3, 4, 1, 1, 3, 2, 1, 2, 1, 2, 4)
 rows <- function(counts) atoms[rep(seq_len(nrow(atoms)), counts), ]
 fit_u_by_hand <- function(train, evaluation) {
   prop <- (sum(train$a) + 0.5) / (nrow(train) + 1)
+  prop_u <- vapply(evaluation$u, function(u) {
+    same_group <- train$u == u
+    (sum(train$a[same_group]) + 0.5) / (sum(same_group) + 1)
+  }, numeric(1))
   fitted_means <- sapply(0:1, function(arm) {
     sapply(evaluation$u, function(u) mean(train$y[train$a == arm & train$u == u]))
   })
@@ -72,6 +86,7 @@ fit_u_by_hand <- function(train, evaluation) {
   observed_mean <- fitted_means[cbind(seq_len(nrow(evaluation)), evaluation$a + 1)]
   residual <- evaluation$y - observed_mean
   list(score = difference + ifelse(evaluation$a == 1, residual / prop, -residual / (1 - prop)),
+       fitted_if_score = difference + ifelse(evaluation$a == 1, residual / prop_u, -residual / (1 - prop_u)),
        mse = mean(residual^2), brier = mean((evaluation$a - prop)^2))
 }
 hand_first <- fit_u_by_hand(rows(second), rows(first))
@@ -84,6 +99,10 @@ fit_result <- refit_evaluate(
 )
 close_refit(fit_result$estimate, mean(hand_scores))
 close_refit(fit_result$se, sd(hand_scores) / sqrt(length(hand_scores)))
+hand_feasible_scores <- c(hand_first$fitted_if_score, hand_second$fitted_if_score)
+close_refit(fit_result$se_feasible, sd(hand_feasible_scores) / sqrt(length(hand_feasible_scores)))
+close_refit(fit_result$coverage_feasible,
+            abs(mean(hand_scores) - design$tau) <= qnorm(.975) * fit_result$se_feasible)
 validation_weight <- sum(first) / sum(first + second)
 close_refit(fit_result$mse, validation_weight * hand_valid_first$mse +
               (1 - validation_weight) * hand_valid_second$mse)
@@ -105,6 +124,8 @@ stopifnot(nrow(draws) == 125, all(is.finite(draws$estimate_u)),
 
 draws$coverage_u[1:4] <- c(TRUE, TRUE, FALSE, FALSE)
 draws$coverage_v[1:4] <- c(FALSE, FALSE, TRUE, FALSE)
+draws$mse_u[1:4] <- c(1, 0, 1, 1)
+draws$mse_v[1:4] <- c(0, 1, 0, 1)
 draws$tie <- seq_len(nrow(draws)) <= 4
 summary <- refit_summarize(draws, design, 201)
 ties <- summary[summary$subset == "tie", ]
@@ -112,6 +133,8 @@ close_refit(ties$coverage_diff, 0.25)
 close_refit(ties$paired_mcse, sqrt(0.6875 / 3))
 close_refit(ties$tie_rate, 4 / 125)
 stopifnot(ties$reps_subset == 4)
+stopifnot(ties$mse_selected_v_count == 2, ties$mse_selected_cover_count == 2)
+close_refit(ties$mse_selected_coverage, 0.5)
 close_refit(unlist(ties[c("u_only_covered", "v_only_covered", "both_covered", "neither_covered")]),
             c(2, 1, 0, 1))
 
@@ -120,7 +143,39 @@ draws$tie <- FALSE
 summary <- refit_summarize(draws, design, 201)
 ties <- summary[summary$subset == "tie", ]
 stopifnot(ties$reps_subset == 0, is.na(ties$coverage_diff), is.na(ties$paired_mcse))
+stopifnot(ties$cover_count_v == 0, is.na(ties$coverage_wilson_upper_v))
+
+# One paired observation defines a difference, with no estimable paired MCSE.
+draws$tie[1] <- TRUE
+draws$coverage_u[1] <- TRUE
+draws$coverage_v[1] <- FALSE
+ties <- subset(refit_summarize(draws, design, 201), subset == "tie")
+stopifnot(ties$reps_subset == 1, ties$coverage_diff == 1, is.na(ties$paired_mcse),
+          ties$cover_count_v == 0, ties$coverage_wilson_lower_v == 0)
+close_refit(ties$coverage_wilson_upper_v, qnorm(.975)^2 / (1 + qnorm(.975)^2))
+
+# Zero observed hits has positive Wilson uncertainty, even with a zero plug-in MCSE.
+draws$coverage_v[] <- FALSE
+all_draws <- subset(refit_summarize(draws, design, 201), subset == "all")
+stopifnot(all_draws$cover_count_v == 0, all_draws$coverage_v == 0, all_draws$coverage_mcse_v == 0,
+          all_draws$coverage_wilson_lower_v == 0)
+close_refit(all_draws$coverage_wilson_upper_v, qnorm(.975)^2 / (125 + qnorm(.975)^2))
+
+# Shared training draws keep the all-inclusive estimate fixed across validation sizes.
+set.seed(798)
+sensitivity <- refit_sensitivity(design, n = 201, reps = 25,
+                                 validation_sizes = c(50, 100), mse_tolerances = c(0, 0.01, 10))
+stopifnot(nrow(sensitivity) == 6, identical(unique(sensitivity$validation_n), c(50, 100)),
+          all(sensitivity$subset == "tie"))
+for (size in c(50, 100)) {
+  counts <- sensitivity$tie_count[sensitivity$validation_n == size]
+  stopifnot(all(diff(counts) >= 0), counts[3] == 25)
+}
+wide <- subset(sensitivity, mse_tolerance == 10)
+close_refit(wide$coverage_u[1], wide$coverage_u[2])
+close_refit(wide$coverage_v[1], wide$coverage_v[2])
+close_refit(wide$coverage_feasible_u[1], wide$coverage_feasible_u[2])
 
 stopifnot(inherits(try(refit_replications(design, n = 1, reps = 1), silent = TRUE), "try-error"),
           inherits(try(refit_design("unknown"), silent = TRUE), "try-error"))
-cat("Refit checks passed: population identity, influence derivative, fold holdout, sparse fits, and paired MCSE.\n")
+cat("Refit checks passed: population identity, feasible and oracle variance, fold holdout, sparse fits, paired MCSE, Wilson limits, and nested sensitivity.\n")

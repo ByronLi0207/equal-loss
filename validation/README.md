@@ -9,7 +9,10 @@ Run `make all` to regenerate the outputs and run the runnable checks. The simula
 | [fixed_config.csv](fixed_config.csv) | Seeds, sample sizes, repetition counts, outcome noise, overlap and rate settings. |
 | [fixed_strata.csv](fixed_strata.csv) | Joint-support parameters and signed bias contribution for each stratum. |
 | [fixed_coverage.csv](fixed_coverage.csv) | Coverage and hit counts, exact and Monte Carlo bias, score SD, empirical estimator SD, mean SE and width, normal-reference and recentered coverage, predictive losses. The headline uses good overlap, fixed errors and sample size 4,000. |
-| [fixed_pairs.csv](fixed_pairs.csv) | Paired coverage differences, their Monte Carlo SEs and the four joint counts. |
+| [fixed_pairs.csv](fixed_pairs.csv) | Paired coverage differences, their Monte Carlo SEs and the four joint counts, for ordinary Wald and oracle-recentered intervals. |
+| [fixed_risk_bounds.csv](fixed_risk_bounds.csv) | Sharp bias bounds at a fixed total excess factual MSE, with attaining error directions checked against the loss budget. |
+| [fixed_critical_limit.csv](fixed_critical_limit.csv) | Analytic coverage limit for the critical product rate and its large-sample numerical check. |
+| [fixed_arm_signs.csv](fixed_arm_signs.csv) · [heterogeneous_signs.csv](heterogeneous_signs.csv) | Equal-loss and equal-bias configurations with different score dispersion, using independent arm signs or heterogeneous treatment effects. |
 | [fixed_checks.csv](fixed_checks.csv) | Calculated and reference values for each analytic check. |
 | [score_reference.csv](score_reference.csv) | Discrepancies against separately implemented scalar support enumeration. |
 | [paired_reference.csv](paired_reference.csv) | Discrepancies after reconstructing paired statistics directly from joint counts. |
@@ -24,7 +27,9 @@ Run `make all` to regenerate the outputs and run the runnable checks. The simula
 |---|---|
 | [refit_parameters.csv](refit_parameters.csv) · [refit_support.csv](refit_support.csv) | Complete refit design and population support, including the stronger-outcome-signal perturbation. |
 | [refit_population.csv](refit_population.csv) | Population predictive risks, AIPW bias, score SD and first-order SD accounting for nuisance refits. `bias_per_if_sd` uses the score scale and is multiplied by the square root of sample size for an estimate-scale drift. |
-| [refit_summary.csv](refit_summary.csv) | Default refit runs. `subset=all` covers all draws, `subset=tie` conditions on both validation losses falling within the declared tolerances. The `u`, `v` and `correct` suffixes refer to the three fitted models. `coverage_if` uses the exact first-order SD, and `coverage_centered_if` also subtracts the exact limiting bias. |
+| [refit_summary.csv](refit_summary.csv) | Default refit runs. `subset=all` covers all draws, `subset=tie` conditions on both validation losses falling within the declared tolerances. The `u`, `v` and `correct` suffixes refer to the three fitted models. `coverage_if` uses the exact first-order SD, and `coverage_centered_if` also subtracts the exact limiting bias. `coverage_feasible_u` uses the estimated U-only variance with the original point estimate. Hit counts and Wilson Monte Carlo intervals accompany ordinary coverage. `mse_selected_coverage` follows the interval from the candidate with lower held-out factual MSE, with exact ties choosing U-only. |
+| [refit_heterogeneous.csv](refit_heterogeneous.csv) | Refit results with a binary treatment-effect modifier and analytically equal limiting factual outcome risk. |
+| [refit_sensitivity.csv](refit_sensitivity.csv) | Near-tie counts and conditional coverage over validation sample sizes and MSE tolerances on common draws. U-only and V-only share propensity predictions. |
 | [reporting_example.csv](reporting_example.csv) | The first loss tie from a separate seeded run, presented as an example report. |
 | [refit_perturbed.csv](refit_perturbed.csv) · [refit.png](refit.png) | Sensitivity to changing the outcome signal and figure for the main near-tie comparison. |
 

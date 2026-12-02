@@ -28,6 +28,11 @@
     normal_coverage: 'Normal approximation',
     centered_coverage: 'Oracle-recentered coverage',
   };
+  const comparisonMeasures = {
+    coverage: 'Simulated Wald difference',
+    normal_coverage: 'Normal-reference difference',
+    centered_coverage: 'Oracle-recentered difference',
+  };
   const state = { overlap: 'good', rate: 'fixed', alignment: 'reinforcing', comparison: 'reinforcing', n: 4000, metric: 'coverage' };
 
   function write(id, value) {
@@ -145,13 +150,16 @@
     const comparisonLabel = state.comparison === 'partial' ? 'partially cancelling' : 'reinforcing';
     write('plot-title', `At ${n} observations, coverage is ${baselinePercent} with cancelling errors and ${comparisonPercent} with ${comparisonLabel} errors.`);
     write('plot-desc', `${metrics[state.metric]} for cancelling and ${comparisonLabel} errors by sample size.`);
-    write('coverage-subtitle', `${metrics[state.metric]} (%) · ${integers.format(view.paired.replicates)} paired repetitions per sample size`);
+    const basis = state.metric === 'normal_coverage' ? 'Exact population score moments'
+      : `${integers.format(view.paired.replicates)} paired repetitions per sample size`;
+    write('coverage-subtitle', `${metrics[state.metric]} (%) · ${basis}`);
     element('coverage-readout').replaceChildren(
-      `At ${n} observations, coverage is `, create('strong', baselinePercent), ' with cancelling errors and ',
+      create('strong', baselinePercent), ' with cancelling errors and ',
       create('strong', comparisonPercent), ` with ${comparisonLabel} errors.`,
     );
-    write('pair-readout', `Simulated Wald difference (cancelling − comparison) ${formats.points(view.paired.coverage_diff)} ` +
-      `± ${formats.points(view.paired.paired_mcse)} Monte Carlo SE.`);
+    const { difference, mcse } = lab.coverageComparison(view, state.metric);
+    const gap = `${comparisonMeasures[state.metric]} (cancelling − comparison) ${formats.points(difference)}`;
+    write('pair-readout', mcse === null ? `${gap}.` : `${gap} ± ${formats.points(mcse)} Monte Carlo SE.`);
   }
 
   function showBias(view) {
@@ -235,40 +243,66 @@
     select.value = values.includes(initial) ? initial : values[0];
   }
 
+  function refitCoverage(row, model) {
+    const hits = row[`cover_count_${model}`];
+    const replicates = row.reps_subset;
+    const interval = lab.coverageFromCounts(hits, replicates);
+    if (replicates > 0 && hits === 0) {
+      const upper = (100 * interval.upper).toFixed(3);
+      return `0/${integers.format(replicates)} hits (95% Wilson upper ${upper}%)`;
+    }
+    return formats.percent(interval.coverage);
+  }
+
   const refitFields = [
-    ['U-only Wald coverage', row => formats.percent(row.coverage_u)],
-    ['V-only Wald coverage', row => formats.percent(row.coverage_v)],
-    ['Correctly specified benchmark', row => formats.percent(row.coverage_correct)],
+    ['U-only Wald coverage', row => refitCoverage(row, 'u')],
+    ['V-only Wald coverage', row => refitCoverage(row, 'v')],
+    ['Correctly specified benchmark', row => refitCoverage(row, 'correct')],
     ['Coverage gap (U − V)', row => formats.points(row.coverage_diff)],
     ['Paired gap Monte Carlo SE', row => formats.points(row.paired_mcse)],
     ['U-only empirical SD / mean SE', row => `${formats.four(row.empirical_sd_u)} / ${formats.four(row.mean_se_u)}`],
     ['V-only empirical SD / mean SE', row => `${formats.four(row.empirical_sd_v)} / ${formats.four(row.mean_se_v)}`],
+    ['U-only coverage with estimated first-order SE', row => refitCoverage(row, 'feasible_u')],
+    ['U-only mean estimated first-order SE', row => formats.four(row.mean_se_feasible_u)],
     ['U-only coverage with oracle first-order SE', row => formats.percent(row.coverage_if_u)],
+    ['Coverage when choosing by validation MSE', row => formats.percent(row.mse_selected_coverage)],
+    ['V-only chosen by validation MSE', row => formats.percent(row.mse_selected_v_rate)],
   ];
 
+  function showSensitivity() {
+    const overlap = element('refit-overlap');
+    const rows = (data.refitSensitivity ?? []).filter(row => row.overlap === overlap.value);
+    element('refit-sensitivity').hidden = !rows.length;
+    if (!rows.length) return;
+    write('sensitivity-caption', `Table 3. Near ties at ${integers.format(rows[0].n)} estimation observations with ${overlap.selectedOptions[0].textContent.toLowerCase()} overlap.`);
+    element('sensitivity-rows').replaceChildren(...rows.map(row => {
+      const counts = `${integers.format(row.tie_count)} / ${integers.format(row.reps_total)}`;
+      const pair = `${formats.percent(row.tie_rate)} (${counts})`;
+      return resultRow(integers.format(row.validation_n), String(row.mse_tolerance), pair);
+    }));
+  }
+
   function showRefit() {
+    showSensitivity();
     const selection = data.refit.filter(row => (
       row.overlap === element('refit-overlap').value && row.n === Number(element('refit-n').value)
     ));
     const all = selection.find(row => row.subset === 'all');
     const tie = selection.find(row => row.subset === 'tie');
-    if (!all || !tie) {
+    if (!all) {
       write('refit-ties', 'No refitted experiment is available for this setting.');
+      write('refit-tolerance', '');
       element('refit-rows').replaceChildren();
       return;
     }
     const tied = `${integers.format(all.tie_count)} of ${integers.format(all.reps_total)}`;
     write('refit-ties', `Near-tied scores in ${tied} replicates (${formats.percent(all.tie_rate)}). ` +
       `Monte Carlo SE ${formats.points(all.tie_mcse)}.`);
-    const rows = refitFields.map(([label, value]) => resultRow(label, value(all), value(tie)));
+    const hasTies = tie && tie.reps_subset > 0;
+    const rows = refitFields.map(([label, value]) => resultRow(label, value(all), hasTies ? value(tie) : '—'));
     element('refit-rows').replaceChildren(...rows);
-    const mseTolerance = all.mse_tolerance ?? all.mse_tol;
-    const brierTolerance = all.brier_tolerance ?? all.brier_tol;
-    if (Number.isFinite(mseTolerance) && Number.isFinite(brierTolerance)) {
-      write('refit-tolerance', `A near tie requires an absolute outcome MSE difference of at most ${mseTolerance} ` +
-        `and an absolute propensity Brier difference of at most ${brierTolerance} on an independent validation sample ` +
-        `of ${integers.format(all.validation_n)} observations.`);
-    }
+    write('refit-tolerance', `A near tie requires an absolute outcome MSE difference of at most ${all.mse_tolerance} on an independent ` +
+      `validation sample of ${integers.format(all.validation_n)} observations. The Brier difference is always zero because the candidates share the same fitted propensity.`);
   }
 
   function download(rows, filename) {
@@ -331,6 +365,7 @@
     bindDownload('download-paired', data.paired, 'fixed_pairs.csv');
     bindDownload('download-strata', data.strata, 'fixed_strata.csv');
     bindDownload('download-refit', data.refit, 'refit_summary.csv');
+    bindDownload('download-sensitivity', data.refitSensitivity, 'refit_sensitivity.csv');
   } catch (error) {
     element('data-error').hidden = false;
     element('data-error').textContent = error.message;

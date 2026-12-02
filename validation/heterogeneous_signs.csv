@@ -1,0 +1,3 @@
+"shared_sign","truth","factual_mse","exact_bias","local_bias_covariance","variance","reference_variance"
+1,1,1.04,0,-0.2,4.76,4.76
+-1,1,1.04,0,0.2,5.56,5.56

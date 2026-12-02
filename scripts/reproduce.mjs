@@ -1,9 +1,9 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
-import { collectData, serializeData } from './data.mjs';
+import { collectData, parseRuntimeLock, serializeData } from './data.mjs';
 
-const lock = Object.fromEntries(readFileSync('environment.lock', 'utf8').trim().split('\n').map(line => line.split('=')));
+const lock = parseRuntimeLock(readFileSync('environment.lock', 'utf8'));
 if (process.versions.node !== lock.NODE) throw new Error(`Use Node.js ${lock.NODE} from environment.lock`);
 const work = resolve('.work');
 const temp = join(work, 'tmp');

@@ -60,6 +60,14 @@ export function parseCsv(text) {
   });
 }
 
+export function parseRuntimeLock(text) {
+  return Object.fromEntries(text.trim().split(/\r?\n/).map(line => {
+    const entry = /^([^=\s]+)=(.+)$/.exec(line.trim());
+    if (!entry) throw new Error(`Invalid runtime lock entry: ${line.trim()}`);
+    return [entry[1], entry[2]];
+  }));
+}
+
 export function readCsv(path) {
   return parseCsv(readFileSync(path, 'utf8'));
 }
@@ -76,6 +84,7 @@ export function collectData(validation) {
     strata: csv('fixed_strata'),
     paired: csv('fixed_pairs'),
     refit: csv('refit_summary'),
+    refitSensitivity: csv('refit_sensitivity'),
     refitPerturbed: csv('refit_perturbed'),
     refitPopulation: csv('refit_population'),
     refitParameters: csv('refit_parameters'),

@@ -39,6 +39,29 @@ normal_ablation <- function(coverage, pairs) {
   contrasts
 }
 
+# Equal-risk cancellation under heterogeneous treatment effects. Both arm errors
+# share a sign in each stratum. Reversing both signs preserves zero overall bias
+# and flips the covariance between local treatment effects and score bias.
+heterogeneous_sign_check <- function() {
+  design <- data.frame(stratum = c("A", "B"), w = c(.5, .5), e = c(.25, .75), q = c(.5, .5),
+                       m0 = c(0, 0), m1 = c(0, 2), d0 = c(.2, .2), d1 = c(.2, .2))
+  effects <- design$m1 - design$m0
+  truth <- sum(design$w * effects)
+  group_term <- sum(design$w * (effects - truth)^2)
+  residual_term <- with(design, sum(w * (1 + d0^2) * (e / q^2 + (1 - e) / (1 - q)^2)))
+  rows <- lapply(c(1, -1), function(sign) {
+    flipped <- design
+    flipped$d0 <- flipped$d1 <- design$d0 * sign
+    moment <- fixed_moments(flipped)
+    covariance <- sum((effects - truth) * moment$stratum_bias)
+    reference <- residual_term + group_term + 2 * covariance - moment$bias^2
+    stopifnot(abs(reference - moment$variance) < 1e-12)
+    data.frame(shared_sign = sign, truth = truth, factual_mse = moment$mse, exact_bias = moment$bias,
+               local_bias_covariance = covariance, variance = moment$variance, reference_variance = reference)
+  })
+  do.call(rbind, rows)
+}
+
 run_independent_checks <- function(validation) {
   read <- function(name) utils::read.csv(file.path(validation, paste0(name, ".csv")))
   save <- function(table, name) utils::write.csv(table, file.path(validation, paste0(name, ".csv")), row.names = FALSE)
@@ -106,6 +129,7 @@ run_independent_checks <- function(validation) {
     rm(center, half)
   })
   save(intervals, "mc_intervals")
+  save(heterogeneous_sign_check(), "heterogeneous_signs")
   cat(sprintf("Independent checks passed for %d fixed rows, %d paired contrasts, and %d sign families.\n",
               nrow(errors), nrow(pairs), length(envelopes)))
 }

@@ -15,6 +15,8 @@ stopifnot(isTRUE(all.equal(coverage_reference(0, 2, 100), .95)),
           isTRUE(all.equal(coverage_reference(-.2, 2, 100), coverage_reference(.2, 2, 100))),
           coverage_reference(.2, 2, 100) < .95,
           coverage_reference(1, 2, 1e5) < 1e-8)
+stopifnot(isTRUE(all.equal(coverage_reference(1e308, 1e308, 4), coverage_reference(1, 1, 4))),
+          coverage_reference(1e308, 1, 4, 1 - .Machine$double.eps / 2) == 0)
 rejects <- function(expr) inherits(try(force(expr), silent = TRUE), "try-error")
 stopifnot(rejects(coverage_reference(0, 0, 100)),
           rejects(coverage_reference(Inf, 2, 100)),
@@ -33,4 +35,12 @@ stopifnot(rejects(shared_sign_limit(invalid, 100)))
 null <- fixture
 null$q <- null$e
 stopifnot(shared_sign_limit(null, 100)$max_standardized_bias == 0)
+rare <- fixture[1L, ]
+rare$w <- 1
+rare$e <- rare$q <- 1e-200
+rare$d0 <- rare$d1 <- 0
+rare_limit <- shared_sign_limit(rare, 4000)
+stopifnot(isTRUE(all.equal(rare_limit$second_moment / 1e200, 1)),
+          isTRUE(all.equal(rare_limit$variance_at_limit / 1e200, 1)),
+          rare_limit$max_standardized_bias == 0)
 cat("Sharp shared-sign limit and normal coverage reference checks passed.\n")

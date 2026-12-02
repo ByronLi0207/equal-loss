@@ -29,6 +29,23 @@ $$
 
 Set both arm signs equal to the sign of $q_x-e_x$ in every nonzero term to attain the upper endpoint. Negating both arms attains the lower endpoint. This is the familiar AIPW bias identity applied to a sign-constrained experiment. [Misspecification bias derivation](https://doi.org/10.1002/bimj.202100118) · [Another derivation and cancellation example](https://doi.org/10.3758/s13428-026-02999-x) · [Algebra and enumeration checks](../validation/fixed_checks.csv)
 
+### Sharp bound at fixed total factual loss
+
+One may know only the total excess factual outcome loss, rather than its allocation to the two arms and strata. Fix $e$ and $q$ in the open unit interval and write the excess loss as
+
+$$
+D=\sum_x w_x\{e_xd_{1x}^2+(1-e_x)d_{0x}^2\}.
+$$
+
+For positive-mass cells, take the coordinates of a vector to be $\sqrt{w_xe_x}d_{1x}$ and $\sqrt{w_x(1-e_x)}d_{0x}$. The bias is their inner product with the corresponding coefficients $\sqrt{w_x}(q_x-e_x)/(q_x\sqrt{e_x})$ and $\sqrt{w_x}(q_x-e_x)/((1-q_x)\sqrt{1-e_x})$. Cauchy–Schwarz gives
+
+$$
+|B|\leq\sqrt{DK},\qquad
+K=\sum_x w_x(q_x-e_x)^2\left\{\frac{1}{e_xq_x^2}+\frac{1}{(1-e_x)(1-q_x)^2}\right\}.
+$$
+
+When $K>0$, set $d_{1x}=\pm\sqrt{D/K}(q_x-e_x)/(e_xq_x)$ and $d_{0x}=\pm\sqrt{D/K}(q_x-e_x)/((1-e_x)(1-q_x))$ with a common choice of sign. This attains the two endpoints and gives the largest bias separation, $2\sqrt{DK}$, between models with the same total excess loss and working propensity. When $K=0$, every allowable outcome error gives zero bias. This larger class permits changes in the allocation of loss across cells. [Attainment checks](../validation/fixed_risk_bounds.csv)
+
 ### Sharp bound in standard-error units
 
 Assume $m_1-m_0=\tau$ is constant and both arm errors in stratum $x$ share a signed value $d_x$. With the unit-variance noise used here, the true-centered second moment is
@@ -47,11 +64,22 @@ $$
 
 The standardized result assumes shared within-stratum signs and constant effects. The absolute-bias bound above allows independent arm signs. Both bounds have independent finite-support checks. [Standardized bounds](../validation/shared_sign_bounds.csv) · [Reference moments](../validation/score_reference.csv)
 
+### Variance with heterogeneous effects
+
+Let $\tau_x=m_1(x)-m_0(x)$ and $b_x=E[\psi\mid X=x]-\tau_x$. For errors shared across the arms, the constant-effect moment calculation extends as
+
+$$
+E[(\psi-\tau)^2]=\sum_x w_x E[(\psi-\tau_x)^2\mid X=x]
++\sum_x w_x(\tau_x-\tau)^2+2\sum_x w_x(\tau_x-\tau)b_x.
+$$
+
+The last term depends on the signs of the errors. In the two-stratum example, both sign choices have ATE $1$, factual MSE $1.04$ and zero total bias. Opposite covariances between local effects and bias give score variances **4.76** and **5.56**. Arm-specific signs can also change the score variance at fixed loss and bias, even with constant effects. [Heterogeneous support check](../validation/heterogeneous_signs.csv) · [Independent arm signs](../validation/fixed_arm_signs.csv)
+
 ### Simulation and coverage ablation
 
 The fixed experiment uses four equally likely strata, unit Rademacher noise and three shared-arm sign patterns. Symmetric propensities and equal magnitudes give exact cancellation for `++++`, partial cancellation for `+++-`, and full reinforcement for `++--`. The good- and weak-overlap designs share the same cell means. Starting at the smallest sample size, both nuisance errors are scaled by $(250/n)^\alpha$, with $\alpha\in\{0,3/8,1/4,1/8\}$. Their product is fixed, faster than $n^{-1/2}$, of that order, or slower. This is a triangular-array perturbation of known nuisances. It isolates the second-order remainder studied in orthogonal-score estimation. [Fixed settings](../validation/fixed_config.csv) · [Orthogonal scores and cross-fitting](https://arxiv.org/abs/1608.00060)
 
-For each design and sample size, all sign patterns use the same independent multinomial draw of counts on the finite joint support. This has exactly the distribution of scoring each observation individually. Each nominal interval is $\bar\psi\pm z_{.975}s_\psi/\sqrt n$, with $s_\psi$ the sample score SD. If the score mean were normal with exact variance, its coverage would be
+For each overlap and sample size, all sign patterns and error rates share a multinomial draw on the finite joint support. The common draws align the coinciding smallest-sample designs and reduce Monte Carlo noise when comparing rates. This has exactly the distribution of scoring each observation individually. Each nominal interval is $\bar\psi\pm z_{.975}s_\psi/\sqrt n$, with $s_\psi$ the sample score SD. If the score mean were normal with exact variance, its coverage would be
 
 $$
 C_N(B,\sigma)=\Phi\left(z_{.975}-\frac{\sqrt n B}{\sigma}\right)-\Phi\left(-z_{.975}-\frac{\sqrt n B}{\sigma}\right).
@@ -60,6 +88,18 @@ $$
 The normal ablation first changes $B$ at the cancelling score SD, then changes the SD at the new bias. This comparison allocates the approximation’s loss in that order. At the headline sample size, these losses are about **94.07** and **0.02** percentage points. Subtracting the exact signed bias on each of the same reinforcing draws, while keeping its original interval width, gives **95.50%** coverage. This second comparison operates on the Monte Carlo draws and uses no normal approximation to the estimator’s sampling distribution. [Normal ablation](../validation/normal_ablation.csv) · [Coverage and interval widths](../validation/fixed_coverage.csv)
 
 Marginal coverage MCSE is $\sqrt{\widehat p(1-\widehat p)/R}$ for $R$ repetitions. Paired coverage MCSE is the sample SD of the within-repetition coverage-indicator differences divided by $\sqrt R$. The archived counts let a reader reproduce both quantities. Wilson Monte Carlo intervals give context for zero-hit rows, where the marginal plug-in MCSE itself is zero. [Paired counts](../validation/fixed_pairs.csv) · [Wilson references](../validation/mc_intervals.csv) · [Simulation reporting framework](https://doi.org/10.1002/sim.8086)
+
+### Critical product-rate limit
+
+In the critical regime, write $q_{x,n}-e_x=k_x(250/n)^{1/4}$ and $d_{ax,n}=h_{ax}(250/n)^{1/4}$. Each nuisance error shrinks as $n^{-1/4}$ and their product shrinks as $n^{-1/2}$. Since the true propensities stay interior,
+
+$$
+\sqrt n B_n\longrightarrow\sqrt{250}\sum_x w_x k_x
+\left(\frac{h_{1x}}{e_x}+\frac{h_{0x}}{1-e_x}\right),\qquad
+\sigma_n^2\longrightarrow\sum_x w_x\left(\frac1{e_x}+\frac1{1-e_x}\right).
+$$
+
+The variance limit uses the fixed designs’ constant effects and unit noise variance. Finite support and fixed positive overlap bound the triangular-array scores for large $n$. Hence the limiting standardized shift substituted into the normal coverage expression gives the limit of Wald coverage. The validation table compares this limit with a large-$n$ calculation for the same finite design. [Critical-rate checks](../validation/fixed_critical_limit.csv)
 
 ![Fixed-model coverage by overlap, nuisance-error rate and sign pattern.](../validation/rate-grid.png)
 
@@ -83,17 +123,33 @@ For U-only, let $p_u=P(U=u)$ and $e_u=P(A=1\mid U=u)$. The derivative of $E[\psi
 
 The two restricted population scores in the calibrated design have the same naive SD, $2\sqrt{1+c^2}$. The U-only refit instead has first-order SD $2\sqrt{(1+c^2)/(1-4s^2)}$. The V-only refit retains score SD $2\sqrt{1+b^2(1-4s^2)}$ but has nonzero bias. The correctly specified benchmark has first-order SD $2/\sqrt{1-4s^2}$. Thus the limiting standardized drift in V-only is $\sqrt n(4bs)/\sigma_{\mathrm{IF},V}$, while U-only’s problem is an underestimated interval width. Numerical derivatives of atom reweightings verify the influence calculation. The exact first-order widths in the simulation are truth-based diagnostics. [Influence-function tests](../tests/refit.R) · [Exact and empirical dispersion](../validation/refit_population.csv)
 
+For a feasible variance comparison, estimate $e_u$ from the opposite fold with the same half-count smoothing used in the study. Evaluate the held-out AIPW score again with this group propensity only for the score variance. The point estimate remains the average of the original pooled-propensity scores. The revised interval uses the sample SD of the variance-only scores divided by $\sqrt n$. This plug-in follows the first-order calculation for the specified U-only fit and its grouping variable. The simulated truth and oracle widths provide separate comparisons. [Feasible and oracle coverage](../validation/refit_summary.csv) · [Variance under working-model misspecification](https://academic.oup.com/biometrics/article/81/2/ujaf054/8124911)
+
 Each repetition uses a separate validation draw. The two fold-fitted models’ factual MSE and Brier losses are evaluated on that draw separately and averaged with fold-size weights. A near tie means each absolute loss difference is within its declared tolerance. Because U-only and V-only share propensity fits, the Brier tolerance always holds for that pair. The reported tie frequency is a property of this experiment, with a known omitted-feature structure and a fixed validation size. Coverage is reported for all draws and conditional on the near-tie draws, with Monte Carlo differences paired within each subset. [Paired refit results](../validation/refit_summary.csv)
+
+### Sensitivity to the near-tie rule
+
+The sensitivity run holds the two estimation folds fixed within each replicate and varies the size of a separate validation draw and the factual MSE tolerance. The smaller holdouts are nested within the larger ones. The shared Brier predictions make the Brier comparison pass for every pair at a nonnegative tolerance. The table reports how often models qualify, the conditional coverage comparison and its paired Monte Carlo error when at least two qualifying pairs are available. Marginal simulated coverage is reported with hit counts and Wilson intervals. As a separate policy, each replicate can choose the candidate with the lower held-out MSE, breaking an exact tie in favor of U-only. Its coverage averages the hit indicators of the chosen intervals. Better overlap at the headline estimation size gives **61.12%** coverage for this rule. [Near-tie sensitivity](../validation/refit_sensitivity.csv) · [Selection results](../validation/refit_summary.csv)
 
 ![Coverage after refitting, conditional on the declared validation-loss tolerances.](../validation/refit.png)
 
 <sub>Coverage as a function of estimation sample size, restricted to near-tied pairs.</sub>
 
+### Binary effect modification after refitting
+
+A second refit experiment sets $\tau(U)=\tau+\eta U$ and keeps the population ATE equal to $\tau$. The U-only regression still conditions on the treatment predictor and the effect modifier. For V-only, the coefficient of the omitted $U$ is $b$ in controls and $b+\eta$ in treated subjects. Set
+
+$$
+c^2=(1-4s^2)\frac{b^2+(b+\eta)^2}{2}
+$$
+
+to preserve equal limiting factual MSE across the two candidates. The V-only bias is $2s(2b+\eta)$ and the U-only bias is zero. The corrected U-only score retains the conditional effect difference and changes the residual weights to use the estimated group propensity. Its first-order variance is $\eta^2+(1+c^2)/(1/4-s^2)$. The weak-overlap example illustrates both mechanisms in the presence of effect modification. [Heterogeneous refit results](../validation/refit_heterogeneous.csv)
+
 ## Reporting near-tied validation losses
 
 In the separate weak-overlap reporting example, the first replicate passing the loss rule gives MSE **1.0061** and **1.0085**, with identical Brier loss. The fitted ATE and ordinary Wald interval are **0.954 [0.891, 1.016]** under U-only and **1.141 [1.079, 1.203]** under V-only. In an observational report, show such candidate-to-candidate changes alongside overlap, the common estimand and the validation protocol. The known effect and exact bias and variance components in this example are available because the experiment generated the data. [Reporting example](../validation/reporting_example.csv)
 
-The two designs establish possible mechanisms. Prevalence under arbitrary learners, unmeasured confounding or policy data remains outside the design. Real validation scores can flag candidates for a sensitivity comparison, while recovering the signed error requires additional assumptions or known truth. The overlap settings, misspecification and signal calibration are deliberate. The code and fixtures form separate checks on implementation and inference. [Validation index](../validation/README.md)
+The two designs establish possible mechanisms. The heterogeneous examples use finite support and a specified binary effect modifier. Prevalence under continuous covariates, arbitrary learners, unmeasured confounding or policy data remains outside the design. Real validation scores can flag candidates for a sensitivity comparison, while recovering the signed error requires additional assumptions or known truth. The overlap settings, misspecification and signal calibration are deliberate. The code and fixtures form separate checks on implementation and inference. [Validation index](../validation/README.md)
 
 ## Prior work
 

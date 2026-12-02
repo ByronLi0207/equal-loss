@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseCsv } from '../scripts/data.mjs';
+import { parseCsv, parseRuntimeLock } from '../scripts/data.mjs';
 
 assert.deepEqual(parseCsv('"a","b","c"\r\n"comma, yes",-1.2e-3,NA\r\n"a""b",0,TRUE\r\n'), [
   { a: 'comma, yes', b: -0.0012, c: null },
@@ -10,3 +10,11 @@ assert.deepEqual(parseCsv('a,b\n"multi\nline",2\n'), [{ a: 'multi\nline', b: 2 }
 assert.throws(() => parseCsv('a,b\nx\n'), /column/);
 assert.throws(() => parseCsv('a,b\n"unfinished'), /quoted/);
 console.log('CSV transport and malformed-input checks passed.');
+
+const expectedLock = { R: '4.5.2', NODE: '24.16.0', LOCALE: 'C', TIMEZONE: 'UTC' };
+const lockEntries = Object.entries(expectedLock).map(([key, value]) => `${key}=${value}`);
+for (const newline of ['\n', '\r\n']) {
+  assert.deepEqual(parseRuntimeLock(lockEntries.join(newline) + newline), expectedLock);
+}
+assert.throws(() => parseRuntimeLock('R 4.5.2\n'), /lock entry/i);
+console.log('Runtime lock checks passed for LF and CRLF.');

@@ -48,7 +48,34 @@ run_refit_study <- function(output_dir = "validation") {
     cbind(overlap = design$overlap, v_scale = design$v_scale, design$atoms)
   })
   write_result(support, "refit_support.csv")
-  invisible(list(summary = results, empirical_perturbation = perturbed, population = populations))
+
+  sensitivity_seed <- 20261204L
+  validation_sizes <- c(500L, 2000L, 8000L, 20000L)
+  mse_tolerances <- c(0.001, 0.005, 0.01)
+  set.seed(sensitivity_seed)
+  sensitivity <- collect(main_designs, function(design) {
+    refit_sensitivity(design, n = perturbation_n, reps = reps,
+                      validation_sizes = validation_sizes, mse_tolerances = mse_tolerances)
+  })
+  write_result(cbind(seed = sensitivity_seed, sensitivity), "refit_sensitivity.csv")
+
+  heterogeneity_seed <- 20261205L
+  effect_modifier <- 0.1
+  set.seed(heterogeneity_seed)
+  heterogeneous_designs <- lapply(overlaps, refit_design, effect_modifier = effect_modifier)
+  heterogeneous <- collect(heterogeneous_designs, function(design) {
+    population <- refit_population(design)
+    cbind(seed = heterogeneity_seed, effect_modifier = effect_modifier,
+          population_mse_u = population$factual_mse[population$candidate == "u"],
+          population_mse_v = population$factual_mse[population$candidate == "v"],
+          population_bias_u = population$bias[population$candidate == "u"],
+          population_bias_v = population$bias[population$candidate == "v"],
+          summarize_design(design, perturbation_n))
+  })
+  write_result(heterogeneous, "refit_heterogeneous.csv")
+
+  invisible(list(summary = results, empirical_perturbation = perturbed,
+                 population = populations, sensitivity = sensitivity, heterogeneous = heterogeneous))
 }
 
 if (sys.nframe() == 0L) {

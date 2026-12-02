@@ -37,12 +37,16 @@
           <input type="range" id="sample-size" min="0" max="5" step="1" value="4" aria-valuetext="4,000 observations">
           <output id="sample-size-value" for="sample-size">4,000</output>
         </div>
-        <div class="scenario-controls">
-          <label>Overlap <select id="overlap"><option value="good">Better</option><option value="weak">Weaker</option></select></label>
-          <label>Error rate <select id="rate"><option value="fixed">Fixed errors</option><option value="faster">Faster than n⁻¹ᐟ²</option><option value="critical">At n⁻¹ᐟ²</option><option value="slower">Slower than n⁻¹ᐟ²</option></select></label>
-          <label>Compare <select id="comparison"><option value="reinforcing">Reinforcing errors</option><option value="partial">Partial cancellation</option></select></label>
-          <label>Coverage <select id="metric"><option value="coverage">Wald simulation</option><option value="normal_coverage">Normal approximation</option><option value="centered_coverage">Oracle recentering</option></select></label>
-        </div>
+        <details class="comparison-settings">
+          <summary>Comparison settings</summary>
+          <div class="scenario-controls">
+            <label>Overlap <select id="overlap"><option value="good">Better</option><option value="weak">Weaker</option></select></label>
+            <label>Error-product rate <select id="rate" aria-describedby="rate-note"><option value="fixed">Fixed errors</option><option value="faster">Faster (n⁻³ᐟ⁴)</option><option value="critical">Critical (n⁻¹ᐟ²)</option><option value="slower">Slower (n⁻¹ᐟ⁴)</option></select></label>
+            <label>Compare <select id="comparison"><option value="reinforcing">Reinforcing errors</option><option value="partial">Partial cancellation</option></select></label>
+            <label>Coverage <select id="metric"><option value="coverage">Wald simulation</option><option value="normal_coverage">Normal approximation</option><option value="centered_coverage">Oracle recentering</option></select></label>
+          </div>
+          <p class="details-note" id="rate-note">Each nuisance error separately scales as n⁻³ᐟ⁸, n⁻¹ᐟ⁴ or n⁻¹ᐟ⁸ in the faster, critical or slower case.</p>
+        </details>
       </div>
       <p class="chart-measure" id="coverage-subtitle"></p>
       <svg id="coverage-plot" class="coverage-plot" viewBox="0 0 920 340" role="img" aria-labelledby="plot-title plot-desc">
@@ -54,7 +58,7 @@
         <p class="readout" id="coverage-readout"></p>
         <p class="paired-note" id="pair-readout"></p>
       </div>
-      <figcaption>Figure 1. The default view shows the share of simulated Wald intervals containing the true average treatment effect of <span id="hero-truth">1.000</span>. Switch to the normal reference or the recentered intervals using the coverage control. The dashed line marks nominal coverage. Source <code>validation/fixed_coverage.csv</code> and <code>validation/fixed_pairs.csv</code>.</figcaption>
+      <figcaption>Figure 1. The default view shows the share of simulated Wald intervals containing the true average treatment effect of <span id="hero-truth">1.000</span>. Open Comparison settings to change the coverage measure. The dashed line marks nominal coverage. Source <code>validation/fixed_coverage.csv</code> and <code>validation/fixed_pairs.csv</code>.</figcaption>
     </figure>
 
     <section aria-labelledby="method">
@@ -111,21 +115,34 @@
       <p><button type="button" class="text-button" id="download-fixed">Download fixed-model results</button></p>
 
       <h3 id="refit">Coverage after refitting</h3>
-      <p id="refit-description">Each arm-specific outcome regression uses either the treatment predictor U or the outcome-only predictor V. Both candidates fit a constant propensity, while the correctly specified benchmark fits both covariates. The oracle first-order standard error for the U-only model accounts for uncertainty from refitting its nuisance functions.</p>
+      <p id="refit-description">Each arm-specific outcome regression uses either the treatment predictor U or the outcome-only predictor V. Both candidates fit a constant propensity, while the correctly specified benchmark fits both covariates. The estimated first-order standard error uses a separately fitted propensity within U groups for the variance calculation. The oracle calculation uses the simulation truth for comparison. Both retain the original U-only point estimate.</p>
       <div class="controls" aria-label="Refitted scenario controls">
         <label>Overlap <select id="refit-overlap"><option value="good">Better</option><option value="weak">Weaker</option></select></label>
         <label>Sample size <select id="refit-n"></select></label>
       </div>
       <p id="refit-ties" class="readout" aria-live="polite"></p>
       <div class="table-scroll">
-        <table class="results-table" aria-describedby="refit-description refit-tolerance">
+        <table class="results-table refit-table" aria-describedby="refit-description refit-tolerance refit-missing">
           <caption>Table 2. Refitted models using a separate validation sample.</caption>
           <thead><tr><th scope="col">Measure</th><th scope="col">All replicates</th><th scope="col">Near ties</th></tr></thead>
           <tbody id="refit-rows"></tbody>
         </table>
       </div>
       <p id="refit-tolerance"></p>
+      <p class="table-note" id="refit-missing">An em dash marks an undefined statistic when the corresponding subset has too few repetitions. A zero-hit upper bound is from the two-sided 95% Wilson interval for simulated coverage.</p>
+      <p class="table-note">The selection rule uses the candidate with smaller validation MSE, choosing U-only when the two losses are exactly equal. It reports coverage of the selected candidate’s original Wald interval.</p>
       <p><button type="button" class="text-button" id="download-refit">Download refitted-model results</button></p>
+      <details id="refit-sensitivity" hidden>
+        <summary>Near-tie frequency by validation sample size and tolerance</summary>
+        <div class="table-scroll">
+          <table class="results-table refit-table">
+            <caption id="sensitivity-caption"></caption>
+            <thead><tr><th scope="col">Validation observations</th><th scope="col">MSE tolerance</th><th scope="col">Near-tie frequency</th></tr></thead>
+            <tbody id="sensitivity-rows"></tbody>
+          </table>
+        </div>
+        <p><button type="button" class="text-button" id="download-sensitivity">Download near-tie sensitivity results</button></p>
+      </details>
     </section>
 
     <section aria-labelledby="limitations">
