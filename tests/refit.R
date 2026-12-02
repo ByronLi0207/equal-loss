@@ -178,6 +178,55 @@ expect_count_error(valid, valid, valid[-1, , drop = FALSE], "Holdout counts")
 expect_count_error(valid, cbind(valid, valid), NULL, "same number of repetitions")
 expect_count_error(valid, valid * 0, NULL, "Training counts")
 
+# A treated-outcome shift translates ATE estimates but leaves losses and uncertainty alone.
+# Dyadic outcomes keep every atom exactly representable both before and after the shift.
+dyadic <- design
+dyadic$atoms$y <- round(dyadic$atoms$y * 16) / 16
+delta <- 2^30
+shifted <- dyadic
+shifted$atoms$y <- shifted$atoms$y + delta * shifted$atoms$a
+shifted$tau <- shifted$tau + delta
+comparison_holdout <- cbind(holdout, holdout)
+for (i in seq_len(nrow(refit_population(design)))) {
+  population_row <- refit_population(design)[i, ]
+  candidate <- population_row$candidate
+  baseline <- refit_evaluate(one, two, comparison_holdout, dyadic, candidate, population_row)
+  translated <- refit_evaluate(one, two, comparison_holdout, shifted, candidate, population_row)
+  unchanged <- c("se", "width", "coverage", "coverage_if", "coverage_centered_if", "mse", "brier")
+  estimates <- c("estimate", "estimate_fold_one", "estimate_fold_two")
+  if (candidate == "u") {
+    unchanged <- c(unchanged, "se_feasible", "coverage_feasible", "se_group_propensity",
+                   "coverage_group_propensity")
+    estimates <- c(estimates, "estimate_group_propensity")
+  }
+  close_refit(translated[unchanged], baseline[unchanged])
+  for (name in estimates) close_refit(translated[[name]] - delta, baseline[[name]], 3e-7)
+}
+
+# Keep the existing pooled fallback when a training fold is missing either arm.
+control_counts <- matrix(first * (atoms$a == 0))
+treated_counts <- matrix(second * (atoms$a == 1))
+control_score <- refit_atom_scores(atoms, refit_fit(treated_counts, design, "u"))$score
+treated_score <- refit_atom_scores(atoms, refit_fit(control_counts, design, "u"))$score
+fallback_reference <- c(rep(control_score, control_counts), rep(treated_score, treated_counts))
+fallback_result <- refit_evaluate(control_counts, treated_counts, NULL, design, "u", oracle)
+stopifnot(fallback_result$fallback)
+close_refit(fallback_result$estimate, mean(fallback_reference))
+close_refit(fallback_result$se, sd(fallback_reference) / sqrt(length(fallback_reference)))
+
+metadata_error <- function(size) {
+  held <- cbind(holdout, holdout)
+  held[1, 2] <- held[1, 2] + 1L
+  error <- tryCatch(refit_draws(design, one, two, held, size), error = conditionMessage)
+  stopifnot(is.character(error), grepl("validation_n", error, fixed = TRUE))
+}
+metadata_error(sum(holdout))
+metadata_error(sum(holdout) + 1L)
+metadata_error(c(sum(holdout), sum(holdout) + 1L))
+metadata_error(999L)
+matching <- refit_draws(design, one, two, comparison_holdout, sum(holdout))
+stopifnot(nrow(matching) == 2L, attr(matching, "validation_n") == sum(holdout))
+
 # Propensity ranges omit cells with no observations in the scoring fold.
 first_sparse <- first
 first_sparse[atoms$cell != 1] <- 0L

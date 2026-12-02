@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stabilized refit score variance at large treatment effects and corrected fold weighting for grouped propensities. Checked validation sample totals and fixed integer and impossible-arm boundary errors.
+- Added a choice-frequency-matched random comparison, continuous sandwich and Gaussian references, and a semi-synthetic experiment using archived Canadian covariates.
+- Labeled the sample-size axes, clarified the simulated effect and coverage level, placed plot controls by the chart, and tightened the cover.
 - Centered the fixed simulation variance and tested location invariance at large effects. Corrected the training contribution for unequal folds and validated holdout counts before scoring.
 - Added four-scenario paired interval comparisons, the equal-risk perturbation with two biased candidates, and model selection coverage for continuous covariates.
 - Added an R usage example and group overlap diagnostics. Made refit render failures clear and recoverable, recorded the distinct simulation seeds and linked figure CSV downloads.

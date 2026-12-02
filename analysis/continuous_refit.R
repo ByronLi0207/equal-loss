@@ -56,26 +56,118 @@ continuous_refit_candidate <- function(first, second, validation, feature) {
        fallback = any(vapply(fits, `[[`, logical(1L), "fallback")))
 }
 
-continuous_refit_scenario <- function(overlap, n, validation_n, replicates, seed) {
-  design <- continuous_refit_design(overlap)
+# The least-squares estimating equations give this influence function for the
+# pooled-propensity AIPW center when the two folds have equal size.
+continuous_refit_sandwich_se <- function(observed, feature) {
+  fit <- continuous_refit_fit(observed, feature)
+  if (fit$fallback) return(NA_real_)
+  x <- observed[[feature]]
+  n <- nrow(observed)
+  x_mean <- mean(x)
+  influence <- fit$beta[1L, 2L] - fit$beta[1L, 1L] + (fit$beta[2L, 2L] - fit$beta[2L, 1L]) * x
+  for (arm in 0:1) {
+    in_arm <- observed$a == arm
+    a_x <- x[in_arm]
+    arm_n <- length(a_x)
+    arm_mean <- mean(a_x)
+    centered <- a_x - arm_mean
+    # h' M_a^-1 E[h], with h = (1, x) and M_a the arm's unnormalized Gram matrix.
+    leverage <- (1 + (x_mean - arm_mean) * centered / mean(centered^2)) * n / arm_n
+    residual <- observed$y[in_arm] - fit$beta[1L, arm + 1L] - fit$beta[2L, arm + 1L] * a_x
+    influence[in_arm] <- influence[in_arm] + (2 * arm - 1) * leverage * residual
+  }
+  sqrt(sum((influence - mean(influence))^2)) / n
+}
+
+continuous_normal_reference <- function(design, n) {
+  ordinary_sd <- 2 * sqrt(design$mse)
+  if_sd_u <- ordinary_sd / sqrt(1 - 4 * design$shift^2 / 3)
+  z <- stats::qnorm((1 + design$nominal_coverage) / 2)
+  coverage <- function(bias, sampling_sd, interval_sd) {
+    shift <- sqrt(n) * abs(bias) / sampling_sd
+    width <- z * interval_sd / sampling_sd
+    stats::pnorm(width - shift) - stats::pnorm(-width - shift)
+  }
+  data.frame(score_sd = ordinary_sd, if_sd_u, if_sd_v = ordinary_sd,
+             normal_score_u = coverage(design$bias_u, if_sd_u, ordinary_sd),
+             normal_score_v = coverage(design$bias_v, ordinary_sd, ordinary_sd),
+             normal_sandwich_u = coverage(design$bias_u, if_sd_u, if_sd_u),
+             normal_sandwich_v = coverage(design$bias_v, ordinary_sd, ordinary_sd))
+}
+
+continuous_refit_draws <- function(design, n, validation_n, replicates, seed,
+                                   sample_rows = continuous_refit_sample) {
+  if (n %% 2L != 0L) stop("The continuous sandwich experiment requires equal estimation folds.")
   set.seed(seed)
   z <- stats::qnorm((1 + design$nominal_coverage) / 2)
-  draws <- replicate(replicates, {
-    n_first <- n %/% 2L
-    first <- continuous_refit_sample(n_first, design)
-    second <- continuous_refit_sample(n - n_first, design)
-    validation <- continuous_refit_sample(validation_n, design)
+  replicate(replicates, {
+    first <- sample_rows(n %/% 2L, design)
+    second <- sample_rows(n %/% 2L, design)
+    validation <- sample_rows(validation_n, design)
     u <- continuous_refit_candidate(first, second, validation, "u")
     v <- continuous_refit_candidate(first, second, validation, "v")
-    hit_u <- abs(u$estimate - design$tau) <= z * u$se
-    hit_v <- abs(v$estimate - design$tau) <= z * v$se
+    error_u <- abs(u$estimate - design$tau)
+    error_v <- abs(v$estimate - design$tau)
+    hit_u <- error_u <= z * u$se
+    hit_v <- error_v <= z * v$se
     choose_v <- v$mse < u$mse
+    observed <- rbind(first, second)
+    sandwich_u <- continuous_refit_sandwich_se(observed, "u")
+    sandwich_v <- continuous_refit_sandwich_se(observed, "v")
     c(hit_u = hit_u, hit_v = hit_v, hit_selected = if (choose_v) hit_v else hit_u,
+      hit_sandwich_u = error_u <= z * sandwich_u, hit_sandwich_v = error_v <= z * sandwich_v,
+      estimate_u = u$estimate, estimate_v = v$estimate,
+      se_u = u$se, se_v = v$se, sandwich_u = sandwich_u, sandwich_v = sandwich_v,
       choose_v = choose_v, near_tie = abs(u$mse - v$mse) <= design$mse_tolerance,
       fallback_u = u$fallback, fallback_v = v$fallback)
   })
+}
+
+continuous_random_comparison <- function(hit_u, hit_v, choice_v) {
+  n <- length(choice_v)
+  if (n == 0L) return(data.frame(coverage_u = NA_real_, coverage_v = NA_real_,
+                                 mse_selected_coverage = NA_real_, matched_random_coverage = NA_real_,
+                                 mse_minus_matched_random = NA_real_, paired_mcse_vs_matched_random = NA_real_))
+  p <- mean(choice_v)
+  contrast <- hit_v - hit_u
+  expected <- mean(hit_u) + p * mean(contrast)
+  selected <- mean(ifelse(choice_v, hit_v, hit_u))
+  # The difference is a sample covariance. Center both factors to account for
+  # estimation of the choice frequency and candidate coverages on the same draws.
+  paired <- (choice_v - p) * (contrast - mean(contrast))
+  data.frame(coverage_u = mean(hit_u), coverage_v = mean(hit_v), mse_selected_coverage = selected,
+             matched_random_coverage = expected, mse_minus_matched_random = selected - expected,
+             paired_mcse_vs_matched_random = stats::sd(paired) / sqrt(n))
+}
+
+continuous_refit_comparators <- function(draws) {
+  modes <- list(score = c("hit_u", "hit_v"), sandwich = c("hit_sandwich_u", "hit_sandwich_v"))
+  widths <- list(score = c("se_u", "se_v"), sandwich = c("sandwich_u", "sandwich_v"))
+  scopes <- list(all = rep(TRUE, ncol(draws)), tie = as.logical(draws["near_tie", ]))
+  rows <- lapply(names(modes), function(interval) {
+    hits <- draws[modes[[interval]], , drop = FALSE]
+    valid <- colSums(is.na(hits)) == 0L
+    do.call(rbind, lapply(names(scopes), function(subset) {
+      take <- scopes[[subset]] & valid
+      choose_v <- draws["choose_v", take]
+      ci_se <- widths[[interval]]
+      data.frame(interval, subset, count = sum(take), unavailable = sum(scopes[[subset]] & !valid),
+                 tie_count = sum(draws["near_tie", ]), choose_v_count = sum(choose_v),
+                 empirical_sd_u = stats::sd(draws["estimate_u", take]),
+                 empirical_sd_v = stats::sd(draws["estimate_v", take]),
+                 mean_se_u = if (any(take)) mean(draws[ci_se[1L], take]) else NA_real_,
+                 mean_se_v = if (any(take)) mean(draws[ci_se[2L], take]) else NA_real_,
+                 continuous_random_comparison(hits[1L, take], hits[2L, take], choose_v))
+    }))
+  })
+  do.call(rbind, rows)
+}
+
+continuous_refit_scenario <- function(overlap, n, validation_n, replicates, seed) {
+  design <- continuous_refit_design(overlap)
+  draws <- continuous_refit_draws(design, n, validation_n, replicates, seed)
   total_ties <- sum(draws["near_tie", ])
-  subsets <- list(all = rep(TRUE, replicates), tie = draws["near_tie", ])
+  subsets <- list(all = rep(TRUE, replicates), tie = as.logical(draws["near_tie", ]))
   rows <- lapply(names(subsets), function(subset) {
     take <- subsets[[subset]]
     count <- sum(take)
@@ -98,7 +190,10 @@ continuous_refit_scenario <- function(overlap, n, validation_n, replicates, seed
                population_mse = design$mse, population_brier = design$brier, bias_u = design$bias_u,
                bias_v = design$bias_v, do.call(rbind, metrics))
   })
-  do.call(rbind, rows)
+  comparison <- data.frame(overlap, n, validation_n, replicates, seed,
+                           continuous_refit_comparators(draws), continuous_normal_reference(design, n))
+  comparison[comparison$subset == "tie", startsWith(names(comparison), "normal_")] <- NA_real_
+  list(selection = do.call(rbind, rows), comparators = comparison)
 }
 
 run_continuous_refit <- function(validation) {
@@ -106,5 +201,8 @@ run_continuous_refit <- function(validation) {
   tables <- Map(function(overlap, n, seed) {
     continuous_refit_scenario(overlap, n, validation_n = 2000L, replicates = 2000L, seed = seed)
   }, scenarios$overlap, scenarios$n, 20261209L + seq_len(nrow(scenarios)) - 1L)
-  utils::write.csv(do.call(rbind, tables), file.path(validation, "refit_continuous_selection.csv"), row.names = FALSE)
+  files <- c(selection = "refit_continuous_selection.csv", comparators = "refit_continuous_comparators.csv")
+  for (field in names(files)) {
+    utils::write.csv(do.call(rbind, lapply(tables, `[[`, field)), file.path(validation, files[[field]]), row.names = FALSE)
+  }
 }

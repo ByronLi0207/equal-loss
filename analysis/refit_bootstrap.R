@@ -18,12 +18,16 @@ refit_bootstrap_estimates <- function(fold_one, fold_two, design, replicates) {
 # Plug the empirical law into the U-only influence function. The full-sample
 # arm means and unsmoothed group propensities solve the empirical equations.
 refit_sandwich_se <- function(counts, design, first_fold_share = 0.5) {
+  if (!is.numeric(first_fold_share) || length(first_fold_share) != 1L || !is.finite(first_fold_share) ||
+      first_fold_share <= 0 || first_fold_share >= 1) stop("The first-fold share must be strictly between zero and one.")
   cells <- design$cells
   atoms <- design$atoms
   fit <- refit_fit(counts, design, "u")
   if (any(fit$fallback)) stop("The sandwich comparison requires both arms in each U group.")
   n <- colSums(counts)
-  if (first_fold_share != 0.5) {
+  # A grouped propensity already makes the training derivatives vanish.
+  adjust_fold_weights <- first_fold_share != 0.5 && !isTRUE(design$propensity_by_group)
+  if (adjust_fold_weights) {
     pooled_q <- colSums(counts[atoms$a == 1L, , drop = FALSE]) / n
     fit$q[] <- rep(pooled_q, each = nrow(cells))
     pooled_score <- refit_atom_scores(atoms, fit)$score
@@ -41,7 +45,7 @@ refit_sandwich_se <- function(counts, design, first_fold_share = 0.5) {
     colSums(counts * influence^2)
   }
   squared <- sum_squares(score)
-  if (first_fold_share != 0.5) {
+  if (adjust_fold_weights) {
     # The cross term cancels after weighting the two folds by their shares.
     imbalance <- (1 - 2 * first_fold_share)^2 / (first_fold_share * (1 - first_fold_share))
     squared <- squared + imbalance * sum_squares(score - pooled_score)

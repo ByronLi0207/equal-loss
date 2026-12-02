@@ -12,6 +12,8 @@ error_mentions <- function(expr, expected) {
 
 near(aipw_score(c(3, 0), c(1, 0), c(.5, .5), c(1, 1), c(2, 2)), c(3, 3))
 near(aipw_score(2, TRUE, .8, 1, 3), .75)
+near(aipw_score(0L, 1L, .5, -2000000000L, 2000000000L), 0)
+near(aipw_score(-2000000000L, 1L, .5, 2000000000L, 2000000000L), -8e9)
 error_mentions(aipw_score(c(3, 0), 1, .5, 1, 2), "same length")
 error_mentions(aipw_score(3, 2, .5, 1, 2), "binary")
 error_mentions(aipw_score(3, 1, 1, 1, 2), "strictly between")
@@ -86,6 +88,31 @@ rare_moments <- fixed_moments(rare)
 near(rare_moments$variance / 1e200, 1)
 near(rare_moments$conditional_variance / 1e200, 1)
 near(rare_moments$score_sd / 1e100, 1)
+
+integer_levels <- transform(rare, e = .5, q = .5, m0 = -2000000000L, m1 = 2000000000L, d0 = 0L, d1 = 0L)
+integer_moments <- fixed_moments(integer_levels)
+near(c(integer_moments$truth, integer_moments$variance), c(4e9, 4))
+integer_errors <- fixed_moments(transform(integer_levels, m0 = 0L, m1 = 0L, d0 = -2000000000L, d1 = 2000000000L))
+near(c(integer_errors$truth, integer_errors$variance), c(0, 4))
+
+# Impossible arms do not enter the moments, even if their hypothetical scores would overflow.
+control_only <- transform(rare, e = 0, q = 1e-310)
+control_moments <- fixed_moments(control_only)
+near(c(control_moments$variance, control_moments$conditional_variance, control_moments$mse), c(1, 1, 1))
+stopifnot(nrow(control_moments$atoms) == 2L, all(control_moments$atoms$treatment == 0L))
+treated_only <- transform(control_only, e = 1, q = 1 - .Machine$double.eps, d0 = 1e295)
+treated_moments <- fixed_moments(treated_only)
+near(c(treated_moments$variance, treated_moments$conditional_variance, treated_moments$mse), c(1, 1, 1))
+near(treated_moments$score_mean / 1e295, -1)
+stopifnot(nrow(treated_moments$atoms) == 2L, all(treated_moments$atoms$treatment == 1L))
+
+# Distinguish an impossible stratum from a positive probability that underflows when multiplied.
+zero_stratum <- transform(control_only, stratum = "B", w = 0, e = .5, m0 = -1e308, m1 = 1e308)
+near(fixed_moments(rbind(control_only, zero_stratum))$variance, control_moments$variance)
+tiny_stratum <- transform(rare, stratum = "B", w = 1e-150, e = 1e-180)
+tiny_mass <- fixed_moments(rbind(control_only, tiny_stratum))
+near(c(tiny_mass$variance, tiny_mass$conditional_variance) / 1e70, c(1, 1))
+stopifnot(nrow(tiny_mass$atoms) == 6L)
 
 propensity_oracle <- reinforcing
 propensity_oracle$q <- propensity_oracle$e

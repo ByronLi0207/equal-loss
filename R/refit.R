@@ -90,7 +90,7 @@ refit_validate_count_matrix <- function(counts, design, label) {
   }
 }
 
-refit_fit <- function(counts, design, candidate = c("u", "v", "correct")) {
+refit_fit <- function(counts, design, candidate = c("u", "v", "correct"), treated_offset = 0) {
   candidate <- match.arg(candidate)
   refit_validate_count_matrix(counts, design, "Training")
   atoms <- design$atoms
@@ -98,14 +98,17 @@ refit_fit <- function(counts, design, candidate = c("u", "v", "correct")) {
   groups <- cell_groups[atoms$cell]
   arm <- atoms$a
   total <- colSums(counts)
-  weighted_outcomes <- atoms$y * counts
+  weighted_outcomes <- (atoms$y - treated_offset * arm) * counts
   pooled <- colSums(weighted_outcomes) / total
   outcome_model <- function(treated) {
     fallback <- rep(FALSE, ncol(counts))
     in_arm <- arm == treated
     arm_total <- colSums(counts[in_arm, , drop = FALSE])
     pooled_arm <- colSums(weighted_outcomes[in_arm, , drop = FALSE]) / pmax(arm_total, 1)
-    pooled_arm[arm_total == 0] <- pooled[arm_total == 0]
+    missing_arm <- arm_total == 0
+    # If all observations came from the opposite arm, express their pooled
+    # mean on this arm's scale so the original-scale fallback stays the same.
+    pooled_arm[missing_arm] <- pooled[missing_arm] + treated_offset * (1 - 2 * treated)
     fitted <- matrix(NA_real_, nrow(design$cells), ncol(counts))
     for (group in unique(cell_groups)) {
       in_group <- groups == group & in_arm
@@ -130,12 +133,12 @@ refit_fit <- function(counts, design, candidate = c("u", "v", "correct")) {
   list(q = q, m0 = m0$fitted, m1 = m1$fitted, fallback = m0$fallback | m1$fallback)
 }
 
-refit_atom_scores <- function(atoms, fit) {
+refit_atom_scores <- function(atoms, fit, treated_offset = 0) {
   m0 <- fit$m0[atoms$cell, , drop = FALSE]
   m1 <- fit$m1[atoms$cell, , drop = FALSE]
   q <- fit$q[atoms$cell, , drop = FALSE]
   a <- atoms$a
-  y <- atoms$y
+  y <- atoms$y - treated_offset * a
   observed_prediction <- a * m1 + (1 - a) * m0
   list(score = m1 - m0 + a * (y - m1) / q - (1 - a) * (y - m0) / (1 - q),
        squared_error = (y - observed_prediction)^2, brier = (a - q)^2)
@@ -211,28 +214,31 @@ refit_population <- function(design) {
 }
 
 refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, population) {
-  predict_one <- refit_fit(fold_two, design, candidate)
-  predict_two <- refit_fit(fold_one, design, candidate)
+  # Work on the scale with the true effect subtracted from treated outcomes.
+  # Adding it back to each estimate leaves the estimator unchanged algebraically.
+  offset <- design$tau
+  predict_one <- refit_fit(fold_two, design, candidate, treated_offset = offset)
+  predict_two <- refit_fit(fold_one, design, candidate, treated_offset = offset)
   if (ncol(fold_one) != ncol(fold_two)) stop("Training folds must contain the same number of repetitions.")
   if (!is.null(holdout)) {
     refit_validate_count_matrix(holdout, design, "Holdout")
     if (ncol(holdout) != ncol(fold_one)) stop("Holdout counts must have one column per repetition.")
   }
-  one <- refit_atom_scores(design$atoms, predict_one)
-  two <- refit_atom_scores(design$atoms, predict_two)
+  one <- refit_atom_scores(design$atoms, predict_one, treated_offset = offset)
+  two <- refit_atom_scores(design$atoms, predict_two, treated_offset = offset)
   n_one <- colSums(fold_one)
   n_two <- colSums(fold_two)
   n <- n_one + n_two
   score_moments <- function(score_one, score_two) {
     mean_score <- (colSums(fold_one * score_one) + colSums(fold_two * score_two)) / n
-    mean_square <- (colSums(fold_one * score_one^2) + colSums(fold_two * score_two^2)) / n
-    list(mean = mean_score, se = sqrt(pmax(mean_square - mean_score^2, 0) / (n - 1)))
+    square_one <- colSums(fold_one * sweep(score_one, 2L, mean_score)^2)
+    square_two <- colSums(fold_two * sweep(score_two, 2L, mean_score)^2)
+    list(mean = mean_score, se = sqrt((square_one + square_two) / n / (n - 1)))
   }
   moments <- score_moments(one$score, two$score)
-  estimate <- moments$mean
   se <- moments$se
   z <- stats::qnorm((1 + design$coverage_level) / 2)
-  error <- estimate - design$tau
+  error <- moments$mean
   unbalanced <- n_one != n_two
   pooled_u <- candidate == "u" && !isTRUE(design$propensity_by_group)
   oracle_se <- population$if_sd / sqrt(n)
@@ -262,13 +268,13 @@ refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, popul
   }
   q_one <- propensity_range(fold_one, predict_one)
   q_two <- propensity_range(fold_two, predict_two)
-  result <- list(estimate = estimate, se = se, width = 2 * z * se,
+  result <- list(estimate = error + offset, se = se, width = 2 * z * se,
                  coverage = abs(error) <= z * se,
                  se_if = oracle_se, coverage_if = abs(error) <= oracle_margin,
                  coverage_centered_if = abs(error - population$bias) <= oracle_margin,
                  fallback = predict_one$fallback | predict_two$fallback,
-                 estimate_fold_one = colSums(fold_one * one$score) / n_one,
-                 estimate_fold_two = colSums(fold_two * two$score) / n_two,
+                 estimate_fold_one = colSums(fold_one * one$score) / n_one + offset,
+                 estimate_fold_two = colSums(fold_two * two$score) / n_two + offset,
                  q_min_fold_one = q_one$min, q_max_fold_one = q_one$max,
                  q_min_fold_two = q_two$min, q_max_fold_two = q_two$max)
   if (!is.null(holdout)) {
@@ -282,8 +288,8 @@ refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, popul
     if (pooled_u) {
       predict_one$q <- refit_propensity(fold_two, design, design$cells$u)
       predict_two$q <- refit_propensity(fold_one, design, design$cells$u)
-      adjusted_one <- refit_atom_scores(design$atoms, predict_one)$score
-      adjusted_two <- refit_atom_scores(design$atoms, predict_two)$score
+      adjusted_one <- refit_atom_scores(design$atoms, predict_one, treated_offset = offset)$score
+      adjusted_two <- refit_atom_scores(design$atoms, predict_two, treated_offset = offset)$score
       adjusted_moments <- score_moments(adjusted_one, adjusted_two)
       q_one_group <- propensity_range(fold_one, predict_one)
       q_two_group <- propensity_range(fold_two, predict_two)
@@ -303,9 +309,9 @@ refit_evaluate <- function(fold_one, fold_two, holdout, design, candidate, popul
       result$se_feasible <- score_moments(influence_one, influence_two)$se
     }
     result$coverage_feasible <- abs(error) <= z * result$se_feasible
-    result$estimate_group_propensity <- adjusted_moments$mean
+    result$estimate_group_propensity <- adjusted_moments$mean + offset
     result$se_group_propensity <- adjusted_moments$se
-    result$coverage_group_propensity <- abs(adjusted_moments$mean - design$tau) <= z * adjusted_moments$se
+    result$coverage_group_propensity <- abs(adjusted_moments$mean) <= z * adjusted_moments$se
     result$q_min_fold_one_group_propensity <- q_one_group$min
     result$q_max_fold_one_group_propensity <- q_one_group$max
     result$q_min_fold_two_group_propensity <- q_two_group$min
@@ -328,6 +334,11 @@ refit_validate_simulation <- function(n, reps, validation_n) {
 
 refit_draws <- function(design, fold_one, fold_two, holdout, validation_n) {
   if (is.null(holdout)) stop("Holdout counts are required for validation draws.")
+  refit_validate_count_matrix(holdout, design, "Holdout")
+  if (length(validation_n) != 1L || !refit_valid_counts(validation_n, 1) ||
+      any(colSums(holdout) != validation_n)) {
+    stop("validation_n must be one positive whole number matching each holdout column's total.")
+  }
   population <- refit_population(design)
   columns <- lapply(seq_len(nrow(population)), function(i) {
     suffix <- population$candidate[i]

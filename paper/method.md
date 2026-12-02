@@ -27,7 +27,7 @@ $$
 B_{\max}=\sum_x w_x|q_x-e_x|\left(\frac{|d_{1x}|}{q_x}+\frac{|d_{0x}|}{1-q_x}\right).
 $$
 
-Set both arm signs equal to the sign of $q_x-e_x$ in every nonzero term to attain the upper endpoint. Negating both arms attains the lower endpoint. This is the familiar AIPW bias identity applied to a sign-constrained experiment. [Misspecification bias derivation](https://doi.org/10.1002/bimj.202100118) · [Another derivation and cancellation example](https://doi.org/10.3758/s13428-026-02999-x) · [Algebra and enumeration checks](../validation/fixed_checks.csv)
+Set both arm signs equal to the sign of $q_x-e_x$ in every nonzero term to attain the bound. Negating both arms attains the opposite signed extreme. The attainable values between the extremes are the discrete biases from the allowable sign patterns. This is the familiar AIPW bias identity applied to a sign-constrained experiment. [Misspecification bias derivation](https://doi.org/10.1002/bimj.202100118) · [Earlier misspecification analysis](https://arxiv.org/abs/1711.09388) · [Algebra and enumeration checks](../validation/fixed_checks.csv)
 
 ### Sharp bound at fixed total factual loss
 
@@ -107,7 +107,7 @@ The variance limit uses the fixed designs’ constant effects and unit noise var
 
 ## Cross-fitted nuisance models
 
-Let $U,V$ be independent equiprobable signs, $e(U)=1/2+sU$ and $Y=bU+cV+\tau A+\epsilon$. The overlap parameter $s$ and signal coefficients are in the published design table. The candidate **U-only** fits arm-specific group means on $U$, and **V-only** fits them on $V$. Both fit the same pooled propensity. The correctly specified benchmark uses all $(U,V)$ cells for both nuisances. Each repetition fits all three candidates in two folds, scoring each fold using the other fold’s fit. Fit on counts is exact for the sample group means and binomial totals. Half-count smoothing keeps the fitted propensities interior, and an empty outcome cell falls back to its arm mean or the pooled mean if the arm is empty. [Design table](../validation/refit_parameters.csv) · [Training and scores](../R/refit.R)
+Let $U,V$ be independent equiprobable signs, $e(U)=1/2+sU$ and $Y=bU+cV+\tau A+\epsilon$. The overlap parameter $s$ and signal coefficients are in the published design table. The candidate **U-only** fits arm-specific group means on $U$, and **V-only** fits them on $V$. Both fit the same pooled propensity. The correctly specified benchmark uses all $(U,V)$ cells for both nuisances. Each repetition fits all three candidates in two folds, scoring each fold using the other fold’s fit. Fit on counts is exact for the sample group means and binomial totals. Half-count smoothing keeps the fitted propensities interior, and an empty outcome cell falls back to its arm mean or the pooled mean if the arm is empty. The simulation uses an algebraic location shift of treated outcomes before scoring, then adds it back to the estimate. Standard errors use weighted squared deviations about each replication’s sample mean. [Design table](../validation/refit_parameters.csv) · [Training and scores](../R/refit.R)
 
 The population fits under the two restricted classes are
 
@@ -129,7 +129,7 @@ $$
 \operatorname{Var}(\psi_e)+\frac{(1-2\lambda)^2}{\lambda(1-\lambda)}\operatorname{Var}(\Delta).
 $$
 
-This follows by taking the fold-size weighted average of the two variances, since the weighted mean of the training multipliers is one. The feasible interval uses the sample SD of the corresponding fold-specific influence scores divided by $\sqrt n$. The oracle uses the population quantities in the expression above. [Feasible and oracle coverage](../validation/refit_summary.csv) · [Variance under working-model misspecification](https://academic.oup.com/biometrics/article/81/2/ujaf054/8124911)
+This follows by taking the fold-size weighted average of the two variances, since the weighted mean of the training multipliers is one. The feasible interval uses the sample SD of the corresponding fold-specific influence scores divided by $\sqrt n$. The oracle uses the population quantities in the expression above. For an estimator that already uses the grouped propensity, the outcome training derivative vanishes within each fitted group, and no fold-weight correction is needed. [Feasible and oracle coverage](../validation/refit_summary.csv) · [Variance under working-model misspecification](https://academic.oup.com/biometrics/article/81/2/ujaf054/8124911)
 
 The propensity-only comparator keeps the same outcome fits and uses the out-of-fold estimate of $e_u$ for both the point estimate and its standard error. On the same **6,000** balanced-fold weak-overlap draws at **4,000** observations, the original score interval covers in **4,241 (70.68%)**, the variance-only interval in **5,696 (94.93%)**, and the group-propensity interval in **5,680 (94.67%)**. With balanced folds the latter two intervals use identical widths and differ only in their centers. With unequal folds the variance-only interval incorporates the training multiplier for the pooled estimator. [Paired refit results](../validation/refit_summary.csv)
 
@@ -184,9 +184,38 @@ Changing $\gamma$ while resetting $b=-c-2\gamma(s+s^3/D)/K$ keeps both candidate
 
 ### Selection with continuous covariates
 
-Take independent $U,V\sim\operatorname{Unif}[-1,1]$, $e(U)=1/2+sU$, and $Y=bU+cV+\tau A+\epsilon$ with independent unit Rademacher noise. Each candidate fits a separate linear regression by treatment arm on one covariate. Both use the same pooled treatment probability. Because $E[U\mid A=a]=(2a-1)2s/3$ and $\operatorname{Var}(U\mid A=a)=1/3-4s^2/9$, choosing $c=b\sqrt{1-4s^2/3}$ gives both candidates the same population factual MSE, $1+c^2/3$. Their limiting ATE biases are $0$ and $4bs/3$. The validation rule chooses the smaller factual MSE, with U-only winning an exact tie. The two fold-fitted predictions are evaluated on a fresh validation sample and their empirical losses are averaged before selection. The selected interval is the ordinary score interval from the winning model. [Continuous design and results](../validation/refit_continuous_selection.csv) · [Implementation](../analysis/continuous_refit.R)
+Take independent $U,V\sim\operatorname{Unif}[-1,1]$, $e(U)=1/2+sU$, and $Y=bU+cV+\tau A+\epsilon$ with independent unit Rademacher noise. Each candidate fits a separate linear regression by treatment arm on one covariate. Both use the same pooled treatment probability. Because $E[U\mid A=a]=(2a-1)2s/3$ and $\operatorname{Var}(U\mid A=a)=1/3-4s^2/9$, choosing $c=b\sqrt{1-4s^2/3}$ gives both candidates the same population factual MSE, $1+c^2/3$. Their limiting ATE biases are $0$ and $4bs/3$. The validation rule chooses the smaller factual MSE, with U-only winning an exact tie. The two fold-fitted predictions are evaluated on a fresh validation sample and their empirical losses are averaged before selection. [Continuous design and results](../validation/refit_continuous_selection.csv) · [Implementation](../analysis/continuous_refit.R)
 
 At **4,000** estimation and **2,000** validation observations under weaker overlap, the MSE rule chooses V-only in **991/2,000** draws. The selected interval covers in **990/2,000 (49.50%)** versus **1,839/2,000 (91.95%)** for prespecified U-only, a paired change of **−42.45** percentage points (Monte Carlo SE **1.16** points). Among the **1,117** validation near ties, the selected interval covers in **546 (48.88%)**. The scenarios vary overlap and estimation size with the same calibrated family and choice rule. [Continuous selection results](../validation/refit_continuous_selection.csv)
+
+### Continuous refit variance and matched random selection
+
+Write $h=(1,Z)^\top$ for the regressor vector of one candidate, $\mu=E[h]$, and $M_a=E[\mathbf 1(A=a)hh^\top]$. Let $g_a=h^\top\beta_a$ be the arm-specific population least-squares fit. The pooled-propensity score functional is $T=\mu^\top(\beta_1-\beta_0)$ because each arm regression has an intercept and its residual has zero mean in that arm. For equal folds, local changes to the fitted regressions contribute the same first-order term as in the full-sample functional. The influence function is
+
+$$
+h^\top(\beta_1-\beta_0)-T+A\mu^\top M_1^{-1}h(Y-g_1)-(1-A)\mu^\top M_0^{-1}h(Y-g_0).
+$$
+
+The sandwich substitutes empirical moments from the pooled estimation sample for this formula and keeps the original cross-fitted point estimate. In the uniform design, let $L=1+c^2/3$. The two ordinary score variances equal $4L$. The first-order variance for U-only is $4L/(1-4s^2/3)$, obtained from the $(1,1)$ entries of $M_1^{-1}$ and $M_0^{-1}$ and the constant residual variance $L$. The V-only first-order variance equals $4L$ because treatment is independent of $V$. For bias $B$, first-order SD $\sigma_{\mathrm{IF}}$ and interval-scale SD $\sigma_{\mathrm{int}}$, the marginal Gaussian coverage reference is
+
+$$
+\Phi\!\left(\frac{z_{.975}\sigma_{\mathrm{int}}-\sqrt n B}{\sigma_{\mathrm{IF}}}\right)
+-\Phi\!\left(\frac{-z_{.975}\sigma_{\mathrm{int}}-\sqrt n B}{\sigma_{\mathrm{IF}}}\right).
+$$
+
+Use the population score SD for the ordinary width or the first-order SD for the sandwich reference. At the weak-overlap setting above, the U-only normal references are **91.35%** and **95.00%**, compared with **91.95%** and **95.30%** in simulation. The sandwich increases the U-only mean SE from **0.03183** to **0.03634**, against an empirical estimator SD of **0.03593**. [Variance and coverage references](../validation/refit_continuous_comparators.csv) · [Numerical differentiation and integration checks](../tests/continuous.R)
+
+For comparison, match the fraction $p$ of draws in which the MSE rule chooses V-only, then choose it independently of both fitted models and both coverage outcomes with probability $p$. If $H_U,H_V$ are the two coverage indicators, the expected coverage of this matched rule is $(1-p)E[H_U]+pE[H_V]$. The expected value also equals averaging over random permutations of the observed model choices across the repetitions in the declared subset. The paired Monte Carlo error for the gap from MSE selection uses the sample SD of $(I_V-\widehat p)[(H_V-H_U)-\overline{H_V-H_U}]$ divided by the square root of the number of draws, with $I_V$ the actual MSE choice. [Matched comparison and paired errors](../validation/refit_continuous_comparators.csv)
+
+In the same **2,000** weak-overlap repetitions, the ordinary interval gives **49.50%** after MSE selection versus **49.16%** under matched random selection, a gap of **0.34** percentage points (Monte Carlo SE **0.45** points). For sandwich intervals, the corresponding results are **51.10%** and **50.80%**. Correcting dispersion in the prespecified U-only model has a different effect from selecting between a centered candidate and a biased one. [Selection comparators](../validation/refit_continuous_comparators.csv)
+
+### Semi-synthetic check with Canadian metropolitan covariates
+
+The empirical joint distribution uses the 2019 employment and participation rates for **33** whole Canadian census metropolitan areas from Statistics Canada. Draw covariate pairs uniformly with replacement. Center each rate at the unweighted cross-area mean and scale by its largest absolute deviation. Let $U$ and $V$ be the resulting employment and participation covariates. Treatment and outcomes follow the same synthetic equations as in the continuous experiment. The treatment probability is $1/2+sU$. [Frozen covariates and source licence](../data/README.md) · [Archived table](https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410009601)
+
+Calibration uses the empirical covariate law and the known synthetic treatment weights. Write $R_{U\mid V}$ for the factual squared residual of projecting $U$ onto $(1,V)$ separately in each arm, averaged over both arms under their true probabilities. Define $R_{V\mid U}$ analogously. Setting $c=b\sqrt{R_{U\mid V}/R_{V\mid U}}$ equalizes the limiting outcome MSE of the two restricted regressions. In this design both MSEs are **1.000379**, and the shared population Brier risk is **0.25**. The two limiting ATE biases are **−0.00034** and **0.00472**. [Population calibration and interval comparisons](../validation/refit_semisynthetic_selection.csv)
+
+At **4,000** estimation and **2,000** independent validation observations, **1,993/2,000 (99.65%)** pass the declared near-tie rule. With ordinary score intervals, selection by validation MSE covers **90.40%** versus **90.55%** under matched random selection. With sandwich intervals, the corresponding results are **93.55%** and **93.92%**, a gap of **−0.37** percentage points (Monte Carlo SE **0.15** points). These are simulated coverage and near-tie rates under this specific treatment and outcome design on the archived covariates. [Semi-synthetic results](../validation/refit_semisynthetic_selection.csv) · [Selection code](../analysis/semisynthetic_refit.R)
 
 ## Reporting near-tied validation losses
 
@@ -199,7 +228,7 @@ In the separate weak-overlap reporting example, the first replicate passing the 
 
 The simulation's true propensities range from **0.080 to 0.920**. On the same scored observations, the out-of-fold U-group fits range from **0.087 to 0.920** and **0.063 to 0.907** in the two folds. Using the group fit for the variance alone gives **0.954 [0.833, 1.075]**. Using it for both the center and the standard error gives **0.960 [0.840, 1.081]**. The grouped ranges show the imbalance concealed by the pooled fits. [Fold diagnostics and intervals](../validation/reporting_example.csv)
 
-The experiments use synthetic outcomes, deliberate nuisance restrictions and analytically calibrated signals. The continuous case concerns a particular linear prediction class and selection rule. Empirical prevalence under other learners, unmeasured confounding or policy data remains open. Real validation scores can flag candidates for a sensitivity comparison, while recovering the signed error requires additional assumptions or known truth. [Validation index](../validation/README.md)
+The experiments use synthetic treatments and outcomes, deliberate nuisance restrictions and analytically calibrated signals. The continuous and semi-synthetic cases concern a particular linear prediction class and selection rule. Near-tie rates in actual policy analyses or under other learners remain open. Real validation scores can flag candidates for a sensitivity comparison, while recovering the signed error requires additional assumptions or known truth. [Validation index](../validation/README.md)
 
 ## Prior work
 

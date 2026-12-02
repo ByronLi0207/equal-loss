@@ -149,7 +149,7 @@
     ], top - 11, bottom - 8).map(entry => (
       `<text class="selected-value" x="${valueX}" y="${entry.labelY}" text-anchor="${textAnchor}" style="fill:${entry.color}">${entry.text}</text>`
     )).join('');
-    const xTitle = `<text x="${(left + right) / 2}" y="${height - 5}" text-anchor="middle">Sample size</text>`;
+    const xTitle = `<text id="x-axis-label" x="${(left + right) / 2}" y="${height - 5}" text-anchor="middle">Sample size (log₂ scale)</text>`;
 
     element('plot-drawing').innerHTML = grid +
       `<path d="M${left},${nominalY}H${right}" stroke="#818181" stroke-dasharray="4 4"/>` +
@@ -162,10 +162,12 @@
     const comparisonPercent = metricCoverage(view.comparison, state.metric);
     const comparisonLabel = state.comparison === 'partial' ? 'partially cancelling' : 'reinforcing';
     write('plot-title', `At ${n} observations, coverage is ${baselinePercent} with cancelling errors and ${comparisonPercent} with ${comparisonLabel} errors.`);
-    write('plot-desc', `${metrics[state.metric]} for cancelling and ${comparisonLabel} errors by sample size.`);
+    write('plot-desc', `${metrics[state.metric]} for cancelling and ${comparisonLabel} errors. `
+      + 'The horizontal axis shows sample size on a base-two logarithmic scale.');
+    write('plot-nominal', nominalPercent);
     const basis = state.metric === 'normal_coverage' ? 'Population score SD and fixed interval width'
       : `${integers.format(view.paired.replicates)} paired runs per size`;
-    write('coverage-subtitle', `${metrics[state.metric]} · ${basis}`);
+    write('coverage-subtitle', basis);
     element('coverage-readout').classList.toggle('visually-hidden', isInitialView());
     element('coverage-readout').replaceChildren(
       create('strong', baselinePercent), ' with cancelling errors and ',

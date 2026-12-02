@@ -66,6 +66,13 @@ second <- ordinary + share / (1 - share) * (influence - ordinary)
 expected_unequal <- sqrt(sum(probability * (share * first^2 + (1 - share) * second^2)) / n)
 stopifnot(abs(refit_sandwich_se(matrix(counts), design, share) - expected_unequal) < 1e-9)
 
+# A grouped propensity already centers the outcome equations within group.
+grouped_design <- refit_independent_design()
+set.seed(141L)
+grouped_counts <- stats::rmultinom(1L, 4000L, grouped_design$atoms$probability)
+stopifnot(identical(refit_sandwich_se(grouped_counts, grouped_design, 0.5),
+                    refit_sandwich_se(grouped_counts, grouped_design, 0.8)))
+
 first <- c(TRUE, TRUE, TRUE, FALSE, FALSE)
 second <- c(TRUE, TRUE, FALSE, TRUE, FALSE)
 pair <- refit_interval_pair(first, second)

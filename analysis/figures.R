@@ -54,6 +54,7 @@ make_figures <- function(validation, figures) {
   focal <- fixed[same_design & fixed$n == focus_n, ]
   focal <- focal[match(patterns, focal$alignment), ]
   focus_pair <- subset(pairs, overlap == "good" & rate == "fixed" & n == focus_n & comparison == "reinforcing")
+  sample_axis <- expression("Observations per simulation (" * log[2] * " scale)")
   title <- c(sprintf("Coverage was %s with cancelling errors", coverage_percent(focal$coverage[1L])),
              sprintf("and %s with reinforcing errors.", coverage_percent(focal$coverage[3L])))
   subtitle <- c("Fixed working models have equal expected prediction losses.",
@@ -76,34 +77,36 @@ make_figures <- function(validation, figures) {
       figure_text(plot$x(focus_n) + 0.010, position + label_offset,
                   paste(pattern_labels[i], coverage_percent(focal$coverage[i])), 0.98, colors[i])
     }
-    figure_text(0.51, 0.186, "Observations per simulation", 0.93, figure_dek, adj = c(0.5, 0.5))
+    figure_text(0.51, 0.186, sample_axis, 0.99, figure_dek, adj = c(0.5, 0.5))
   })
 
   cover_subtitle <- c("Equal expected prediction losses. Better overlap and fixed working models.",
                       sprintf("Nominal %.0f%% AIPW intervals across %s paired runs of %s observations.",
                               100 * nominal, figure_count(focal$replicates[1L]), figure_count(focus_n)))
-  with_figure(file.path(figures, "cover.png"), 1200, title, cover_subtitle, note, fixed_sources, function() {
-    limits <- c(0.246, 0.827)
+  cover_note <- sprintf("Paired gap %.2f percentage points. Monte Carlo SE %.2f points.",
+                        100 * focus_pair$coverage_diff, 100 * focus_pair$paired_mcse)
+  with_figure(file.path(figures, "cover.png"), 1200, title, cover_subtitle, cover_note, fixed_sources, function() {
+    limits <- c(0.236, 0.855)
     x <- function(rate) limits[1L] + rate * diff(limits)
     ticks <- c(0, 0.25, 0.50, 0.75, 1)
-    chart_bottom <- 0.28
-    chart_top <- 0.65
+    chart_bottom <- 0.235
+    chart_top <- 0.66
     for (value in ticks) {
       graphics::segments(x(value), chart_bottom, x(value), chart_top, col = figure_grid, lty = 3, lwd = 0.8)
-      figure_text(x(value), 0.253, sprintf("%.0f%%", 100 * value), 1.12, figure_note, adj = c(0.5, 0.5))
+      figure_text(x(value), 0.208, sprintf("%.0f%%", 100 * value), 1.15, figure_note, adj = c(0.5, 0.5))
     }
-    figure_text(x(nominal), 0.677, sprintf("Nominal %.0f%%", 100 * nominal),
-                1.12, figure_dek, adj = c(0.5, 0.5))
+    figure_text(x(nominal), 0.687, sprintf("Nominal %.0f%%", 100 * nominal),
+                1.20, figure_dek, adj = c(0.5, 0.5))
     for (i in c(1L, 3L)) {
-      center <- if (i == 1L) 0.53 else 0.40
+      center <- if (i == 1L) 0.552 else 0.397
       end <- x(focal$coverage[i])
       fill <- if (i == 1L) figure_light else figure_blue
-      graphics::rect(x(0), center - 0.051, end, center + 0.051, col = fill, border = NA)
-      figure_text(x(0) - 0.014, center, pattern_labels[i], 1.38, adj = c(1, 0.5))
+      graphics::rect(x(0), center - 0.066, end, center + 0.066, col = fill, border = NA)
+      figure_text(x(0) - 0.014, center, pattern_labels[i], 1.43, adj = c(1, 0.5))
       figure_text(end + 0.016, center, coverage_percent(focal$coverage[i]), 1.47, font = 2)
     }
     graphics::segments(x(nominal), chart_bottom, x(nominal), chart_top, col = figure_dek, lty = 2, lwd = 1.05)
-  }, title_size = 2.55)
+  }, title_size = 2.55, footer_size = 1.35)
 
   slow_end <- subset(fixed, n == max(sizes) & rate == "slower" & alignment == "reinforcing")
   slower_values <- slow_end$coverage[match(c("good", "weak"), slow_end$overlap)]
@@ -115,7 +118,7 @@ make_figures <- function(validation, figures) {
   rates <- c("fixed", "faster", "critical", "slower")
   rate_labels <- c("Fixed errors", "Faster decay", "Critical decay", "Slower decay")
   with_figure(file.path(figures, "rate-grid.png"), 1440, grid_title, grid_subtitle,
-              "Sample sizes are equally spaced on a log scale. The faint line marks nominal coverage.",
+              "The faint line marks nominal coverage.",
               "validation/fixed_coverage.csv.", function() {
     lefts <- c(0.122, 0.313, 0.504, 0.695)
     bottoms <- c(0.530, 0.215)
@@ -139,7 +142,7 @@ make_figures <- function(validation, figures) {
         if (k == length(rates)) label_series_ends(plot, max(sizes), ends, pattern_labels, colors, 0.012, 0.62)
       }
     }
-    figure_text(0.49, 0.148, "Observations per simulation", 0.82, figure_dek, adj = c(0.5, 0.5))
+    figure_text(0.49, 0.148, sample_axis, 0.9, figure_dek, adj = c(0.5, 0.5))
   })
 
   refit_focus <- subset(refit, overlap == "good" & n == focus_n & subset == "tie")
@@ -171,6 +174,6 @@ make_figures <- function(validation, figures) {
       }
       label_series_ends(plot, max(ns), ends, labels, refit_colors, 0.012, 0.74)
     }
-    figure_text(0.51, 0.191, "Observations per simulation", 0.9, figure_dek, adj = c(0.5, 0.5))
+    figure_text(0.51, 0.191, sample_axis, 0.97, figure_dek, adj = c(0.5, 0.5))
   })
 }

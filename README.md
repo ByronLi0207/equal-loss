@@ -45,7 +45,7 @@ $$
 B_x=w_x(q_x-e_x)\left(\frac{d_{1x}}{q_x}+\frac{d_{0x}}{1-q_x}\right).
 $$
 
-The squared outcome errors determine expected factual prediction loss in each cell. Flipping their signs preserves this expectation while changing the signed bias. Observed squared errors can differ because they also depend on the outcome noise. The technical note gives a sharp interval for bias under fixed cellwise magnitudes, the Riesz norm bound at fixed total excess risk, and a sharp standardized bound for shared-arm signs and a constant effect. [Technical note](paper/method.md) · [Exact sign checks](validation/shared_sign_bounds.csv)
+The squared outcome errors determine expected factual prediction loss in each cell. Flipping their signs preserves this expectation while changing the signed bias. Observed squared errors can differ because they also depend on the outcome noise. The technical note gives sharp bias bounds for the discrete sign patterns, the Riesz norm bound at fixed total excess risk, and a standardized bound for shared-arm signs and a constant effect. [Technical note](paper/method.md) · [Exact sign checks](validation/shared_sign_bounds.csv)
 
 ## Validation
 
@@ -63,11 +63,13 @@ Under weak overlap, the feasible U-only interval uses a fold-fitted group propen
 
 In the shared-propensity design, the validation Brier comparison always passes. A separate experiment fits two different propensity models with the same population Brier risk. Among **1,755** pairs passing both validation gates, ordinary intervals cover in **1,669** U-only runs and **0** V-only runs. The Wilson upper bound for the zero count is **0.218%**. [Validation sensitivity](validation/refit_sensitivity.csv) · [Separate propensity experiment](validation/refit_independent_propensity.csv)
 
-In a continuous-covariate experiment with weaker overlap and **4,000** estimation observations, choosing the model with smaller independent validation MSE gives **49.50%** coverage, versus **91.95%** for prespecified U-only on the same draws. Both use ordinary score intervals. A separate finite-support perturbation shows both estimators can be biased even with equal limiting MSE and Brier risk. [Continuous selection results](validation/refit_continuous_selection.csv) · [Equal-risk perturbation](validation/refit_independent_nonzero_bias.csv)
+In the continuous weak-overlap experiment at **4,000** observations, ordinary intervals cover in **49.50%** of draws after choosing by validation MSE and **49.16%** in expectation under independent random selection at the same model-choice frequency. The U-only sandwich interval covers **95.30%** when prespecified, while selecting between the sandwich intervals by MSE gives **51.10%**. A finite-support perturbation separately shows that equal limiting MSE and Brier risk can accompany two biased candidates. [Selection and variance comparisons](validation/refit_continuous_comparators.csv) · [Equal-risk perturbation](validation/refit_independent_nonzero_bias.csv)
+
+The semi-synthetic check resamples 2019 employment and participation rates from **33** Canadian metropolitan areas. With simulated treatment and outcomes, **1,993/2,000** repetitions pass the near-tie rule. The sandwich interval selected by MSE covers **93.55%**, compared with **93.92%** under matched random selection. [Semi-synthetic results](validation/refit_semisynthetic_selection.csv) · [Statistics Canada source and licence](data/README.md)
 
 ## Limitations
 
-All data are synthetic. The study assumes observed confounders, positive treatment probabilities and deliberately simple candidate classes. The tie frequencies describe this particular calibrated design and validation sample. The exact bias and first-order variance corrections require the simulated truth. [Validation index](validation/README.md)
+Treatment and outcomes are simulated throughout, including in the check that uses public regional covariates. The study assumes observed confounders, positive treatment probabilities and deliberately simple candidates. The reported near-tie frequencies apply to the specified designs and validation sizes. The oracle bias and variance calculations use known features of the simulations. [Validation index](validation/README.md)
 
 ## Reporting near-tied validation losses
 
@@ -79,4 +81,4 @@ The bias identity is established. Existing misspecification studies derive it, a
 
 ## Citation and license
 
-Use the metadata in [CITATION.cff](CITATION.cff) to cite the study. The project and generated results are provided under the [MIT license](LICENSE).
+Use the citation metadata to cite the study. The code and original analysis use the MIT license. The data note records the separate source terms for the regional covariates. [Citation metadata](CITATION.cff) · [MIT license](LICENSE) · [Data licence](data/README.md)

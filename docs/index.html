@@ -25,8 +25,8 @@
   <main>
     <h1>Equal prediction loss and AIPW interval coverage</h1>
     <p class="byline">ByronLi0207 · version 0.1.0 · <time datetime="2026-12-02">2 December 2026</time></p>
-    <p>The two outcome models have equal population mean squared prediction error within each stratum and treatment arm. The simulation varies their error signs.</p>
-    <p>At <strong id="hero-n">4,000</strong> observations, nominal <strong id="hero-nominal">95%</strong> intervals cover the true average effect in <strong id="hero-result">95.25% versus 1.00%</strong> of simulations for cancelling and reinforcing errors, respectively.</p>
+    <p>This augmented inverse probability weighting (AIPW) simulation compares outcome models with equal population mean squared prediction error in each stratum and treatment arm.</p>
+    <p>With better overlap and fixed errors at <strong id="hero-n">4,000</strong> observations, nominal <strong id="hero-nominal">95%</strong> intervals cover the true effect in <strong id="hero-result">95.25% versus 1.00%</strong> of runs with cancelling and reinforcing errors.</p>
     <p class="error" id="data-error" role="alert" hidden></p>
     <noscript><p class="error">Enable JavaScript to explore the simulation. The method and reproduction instructions are below.</p></noscript>
 
@@ -41,18 +41,15 @@
           <label>Overlap <select id="overlap"><option value="good">Better</option><option value="weak">Weaker</option></select></label>
           <label>Error-product rate <select id="rate" aria-describedby="rate-note"><option value="fixed">Fixed errors</option><option value="faster">Faster (n⁻³ᐟ⁴)</option><option value="critical">Critical (n⁻¹ᐟ²)</option><option value="slower">Slower (n⁻¹ᐟ⁴)</option></select></label>
         </div>
-        <details class="comparison-settings">
-          <summary>Error pattern and coverage measure</summary>
-          <div class="scenario-controls">
-            <label>Compare <select id="comparison"><option value="reinforcing">Reinforcing errors</option><option value="partial">Partial cancellation</option></select></label>
-            <label>Coverage <select id="metric"><option value="coverage">Wald simulation</option><option value="normal_coverage">Normal approximation</option><option value="centered_coverage">Oracle recentering</option></select></label>
-          </div>
-        </details>
+      </div>
+      <div class="controls plot-comparison" role="group" aria-label="Coverage figure comparison">
+        <label><span class="visually-hidden">Coverage measure</span><select id="metric"><option value="coverage">Simulated Wald coverage</option><option value="normal_coverage">Normal-reference coverage</option><option value="centered_coverage">Oracle-recentered coverage</option></select></label>
+        <label>for cancelling errors versus <select id="comparison"><option value="reinforcing">reinforcing errors</option><option value="partial">partial cancellation</option></select></label>
       </div>
       <p class="error" id="fixed-error" role="alert" hidden></p>
       <div id="fixed-results" hidden>
         <p class="chart-measure" id="coverage-subtitle"></p>
-        <svg id="coverage-plot" class="coverage-plot" viewBox="0 0 920 340" role="img" aria-labelledby="plot-title plot-desc">
+        <svg id="coverage-plot" class="coverage-plot" viewBox="0 0 920 340" role="img" aria-labelledby="plot-title" aria-describedby="plot-desc">
           <title id="plot-title">AIPW interval coverage by sample size</title>
           <desc id="plot-desc"></desc>
           <g id="plot-drawing" aria-hidden="true"></g>
@@ -62,12 +59,12 @@
           <p class="paired-note" id="pair-readout"></p>
         </div>
       </div>
-      <figcaption>Figure 1. At each sample size the two curves have equal population prediction losses. The dashed line marks nominal coverage of the target effect, <span id="hero-truth">1.000</span>. <a id="download-fixed" download="fixed_coverage.csv">Coverage CSV</a> · <a id="download-paired" download="fixed_pairs.csv">Paired coverage CSV</a></figcaption>
+      <figcaption>Figure 1. The simulated average treatment effect is <span id="hero-truth">1.000</span>. The dashed line marks the nominal <span id="plot-nominal">95%</span> coverage level. <a id="download-fixed" download="fixed_coverage.csv">Coverage CSV</a> · <a id="download-paired" download="fixed_pairs.csv">Paired coverage CSV</a></figcaption>
     </figure>
 
     <section aria-labelledby="method">
       <h2 id="method">How the errors add or cancel</h2>
-      <p>Let <i>m</i><sub>a</sub>(<i>x</i>) be the true outcome mean under treatment <i>a</i>, <i>g</i><sub>a</sub>(<i>x</i>) the working outcome mean, and <i>e</i><sub>x</sub> and <i>q</i><sub>x</sub> the true and working treatment propensities. The target is the population average treatment effect, E[<i>m</i><sub>1</sub>(<i>X</i>) − <i>m</i><sub>0</sub>(<i>X</i>)]. For an observation (<i>X</i>, <i>A</i>, <i>Y</i>), the augmented inverse probability weighting (AIPW) score is</p>
+      <p>Let <i>m</i><sub>a</sub>(<i>x</i>) be the true outcome mean under treatment <i>a</i>, <i>g</i><sub>a</sub>(<i>x</i>) the working outcome mean, and <i>e</i><sub>x</sub> and <i>q</i><sub>x</sub> the true and working treatment propensities. The target is the population average treatment effect, E[<i>m</i><sub>1</sub>(<i>X</i>) − <i>m</i><sub>0</sub>(<i>X</i>)]. For an observation (<i>X</i>, <i>A</i>, <i>Y</i>), the AIPW score is</p>
       <div class="equation">
         <math display="block" aria-label="AIPW score">
           <mi>ψ</mi><mo>=</mo><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>−</mo><msub><mi>g</mi><mn>0</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>+</mo>

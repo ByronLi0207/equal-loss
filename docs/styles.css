@@ -11,14 +11,14 @@
 .size-control, .scenario-controls { display: flex; align-items: center; }
 .size-control { gap: 10px; }
 .scenario-controls { flex-wrap: wrap; gap: 7px 17px; }
-.comparison-settings[open] { flex-basis: 100%; }
+.controls.plot-comparison { gap: 5px 8px; margin-bottom: 3px; }
+.plot-comparison label { flex-wrap: wrap; gap: 3px 6px; }
 summary { cursor: pointer; width: fit-content; color: var(--link); }
-.comparison-settings[open] .scenario-controls { margin-top: 7px; }
 .details-note, .table-note { font-size: 14px; color: var(--muted); }
 .details-note { margin: 7px 0 0; }
 .size-control input { width: min(230px, 46vw); }
 .size-control output { white-space: nowrap; }
-.chart-measure { color: var(--muted); font-size: 14px; margin: 14px 0 3px; }
+.chart-measure { color: var(--muted); font-size: 14px; margin: 8px 0 3px; }
 .coverage-plot { width: 100%; height: auto; display: block; }
 .coverage-plot text { font-size: 13px; }
 .coverage-plot .endpoint { fill: var(--ink); }

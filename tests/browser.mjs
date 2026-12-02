@@ -92,13 +92,13 @@ function inspectPage() {
   const pageErrors = [];
   window.addEventListener('error', event => pageErrors.push(event.message));
   const defaultReadoutClass = byId('coverage-readout').className;
-  const settings = document.querySelector('.comparison-settings');
-  const settingsInitiallyOpen = settings.open;
-  const scenarioControlsVisible = ['overlap', 'rate'].every(id => (
+  const scenarioControlsVisible = ['overlap', 'rate', 'comparison', 'metric'].every(id => (
     byId(id).checkVisibility() && !byId(id).closest('details:not([open])')
   ));
-  settings.querySelector('summary').click();
-  const settingsOpened = settings.open;
+  const introduction = [...document.querySelectorAll('main > p:not(.byline)')].slice(0, 2).map(p => p.textContent).join(' ');
+  const figureCaption = document.querySelector('#fixed figcaption').textContent;
+  const xAxisLabel = text('x-axis-label');
+  const plotDescription = text('plot-desc');
   const charts = {};
   for (const metric of ['coverage', 'normal_coverage', 'centered_coverage']) {
     select('metric', metric);
@@ -191,7 +191,8 @@ function inspectPage() {
   const missingTieRows = text('refit-rows');
   return {
     charts, headline, coverageReadout, refit, feasibleRefit, sparseRefit, nearTieCells, missingTieRows, independentRefit,
-    settingsInitiallyOpen, settingsOpened, scenarioControlsVisible, defaultReadoutClass, dynamicReadoutClass, smallReference, tinyReference,
+    introduction, figureCaption, xAxisLabel, plotDescription, scenarioControlsVisible,
+    defaultReadoutClass, dynamicReadoutClass, smallReference, tinyReference,
     zeroHits, zeroReadout, missingFixed, corruptFixed, recoveredFixed, pageErrors,
     badRefit, recoveredRefit, baselineSeedCaption, baselineTieRate, sensitivitySeedNote, sensitivityAtBaseline,
     bodyWidth: document.documentElement.clientWidth,
@@ -271,10 +272,16 @@ async function inspectChrome(browser) {
   await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 850, deviceScaleFactor: 1, mobile: true });
   const mobile = await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
     const plot = document.getElementById('coverage-plot');
+    const axis = document.getElementById('x-axis-label');
+    const bounds = axis?.getBBox();
     resolve({ bodyWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth,
-      plotWidth: plot.clientWidth, viewBoxWidth: plot.viewBox.baseVal.width });
+      plotWidth: plot.clientWidth, viewBoxWidth: plot.viewBox.baseVal.width, xAxisLabel: axis?.textContent,
+      axisFits: Boolean(bounds && bounds.x >= 0 && bounds.x + bounds.width <= plot.viewBox.baseVal.width) });
   })))`);
-  return { output, mobile, product, exceptions };
+  const { root } = await send('DOM.getDocument');
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#coverage-plot' });
+  const { nodes: [accessiblePlot] } = await send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+  return { output, mobile, product, exceptions, accessiblePlot };
 }
 
 const browser = launchChrome();
@@ -296,9 +303,15 @@ try {
   rmSync(scratch, { recursive: true, force: true });
 }
 
-const { output, mobile, exceptions, product } = audit;
+const { output, mobile, exceptions, product, accessiblePlot } = audit;
 assert.equal(output.error, '');
 assert.equal(output.headline, '95.25% versus 1.00%');
+assert.equal(output.xAxisLabel, 'Sample size (log₂ scale)');
+assert.match(output.plotDescription, /base-two logarithmic scale/);
+assert.match(output.introduction, /augmented inverse probability weighting \(AIPW\)/i);
+assert.match(output.introduction, /better overlap and fixed errors/i);
+assert.match(output.figureCaption, /simulated average treatment effect is 1\.000\./i);
+assert.match(output.figureCaption, /dashed line marks the nominal 95% coverage level\./i);
 assert.deepEqual({
   scopedAlert: output.badRefit.alertRole === 'alert' && !output.badRefit.alertHidden
     && /8,000 observations.*weaker overlap/i.test(output.badRefit.alert),
@@ -306,13 +319,11 @@ assert.deepEqual({
   didRecover: output.recoveredRefit.rowsVisible && output.recoveredRefit.titleVisible && output.recoveredRefit.alertHidden,
   independentViewAvailable: output.badRefit.sensitivityAvailable && output.badRefit.fixedPlotVisible,
   noUnhandledError: output.pageErrors.length === 0,
-  overlapAndRateVisible: output.scenarioControlsVisible,
+  allScenarioControlsVisible: output.scenarioControlsVisible,
 }, {
   scopedAlert: true, noPriorTable: true, didRecover: true, independentViewAvailable: true, noUnhandledError: true,
-  overlapAndRateVisible: true,
+  allScenarioControlsVisible: true,
 }, JSON.stringify(output.badRefit));
-assert.equal(output.settingsInitiallyOpen, false);
-assert.equal(output.settingsOpened, true);
 assert.match(output.baselineSeedCaption, /4,000 observations.*seed 20261203/);
 assert.match(output.baselineTieRate, /60\.85%/);
 assert.match(output.sensitivitySeedNote, /own simulation draws \(seed 20261204\)/);
@@ -360,4 +371,7 @@ assert.equal(mobile.bodyWidth, 400);
 assert.equal(mobile.bodyWidth, mobile.scrollWidth);
 assert.ok(mobile.plotWidth > 0);
 assert.equal(mobile.plotWidth, mobile.viewBoxWidth);
+assert.equal(mobile.xAxisLabel, 'Sample size (log₂ scale)');
+assert.equal(mobile.axisFits, true);
+assert.match(accessiblePlot.description.value, /base-two logarithmic scale/);
 console.log(`${product} checked fixed and refitted coverage, recovery, figure CSV downloads and the 400 px layout.`);
