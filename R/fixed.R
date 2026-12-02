@@ -21,7 +21,22 @@ aipw_score <- function(y, a, q, m0, m1) {
   # Every subtraction uses a fitted mean. Promote these to avoid integer overflow.
   m0 <- 1.0 * m0
   m1 <- 1.0 * m1
-  score <- m1 - m0 + ifelse(a == 1, (y - m1) / q, (m0 - y) / (1 - q))
+  contrast <- m1 - m0
+  adjustment <- ifelse(a == 1, (y - m1) / q, (m0 - y) / (1 - q))
+  score <- contrast + adjustment
+  # When large fitted terms cancel, combine them before subtracting the smaller outcome.
+  # The factual residual is better conditioned near a fitted mean and a tiny arm probability.
+  tolerance <- sqrt(.Machine$double.eps)
+  small_outcome <- abs(y) < pmin(abs(m0), abs(m1)) / 2
+  observed_probability <- ifelse(a == 1, q, 1 - q)
+  cancelled <- small_outcome & abs(score) < tolerance * pmax(abs(contrast), abs(adjustment))
+  overflowed <- !is.finite(score) & (small_outcome | observed_probability >= tolerance)
+  i <- which(cancelled | overflowed)
+  if (length(i)) {
+    blended_mean <- (1 - q[i]) * m1[i] + q[i] * m0[i]
+    residual <- y[i] - blended_mean
+    score[i] <- ifelse(a[i] == 1, residual, -residual) / observed_probability[i]
+  }
   if (any(!is.finite(score))) stop("The AIPW score is outside the finite numeric range.", call. = FALSE)
   score
 }
@@ -62,31 +77,41 @@ factual_mse_bias_bound <- function(w, e, q, excess_mse) {
       !is.finite(excess_mse) || excess_mse < 0) {
     stop("excess_mse must be a finite nonnegative scalar.", call. = FALSE)
   }
+  d0 <- d1 <- numeric(length(w))
+  if (excess_mse == 0) return(list(bias_bound = 0, d0 = d0, d1 = d1))
   active <- which(w > 0)
   w_root <- sqrt(w[active])
   e <- e[active]
   q <- q[active]
   root_mass0 <- w_root * sqrt(1 - e)
   root_mass1 <- w_root * sqrt(e)
-  gradient <- c(w_root * ((q - e) / (1 - q)) / sqrt(1 - e),
-                w_root * ((q - e) / q) / sqrt(e))
-  scale <- max(abs(gradient))
-  if (!is.finite(scale)) stop("Risk gradient is outside the finite numeric range.", call. = FALSE)
-  norm <- 0
-  direction <- numeric(length(gradient))
-  if (scale > 0) {
-    direction <- gradient / scale
-    norm <- sqrt(sum(direction^2))
-    direction <- direction / norm
-  } else {
-    # Every direction attains a zero bound when both propensities coincide.
-    direction[1L] <- 1
+  difference <- q - e
+  if (all(difference == 0)) {
+    # Any direction attains zero bias. Use the highest-mass cell to spend the budget.
+    if (max(root_mass0) >= max(root_mass1)) {
+      index <- which.max(root_mass0)
+      d0[active[index]] <- sqrt(excess_mse) / root_mass0[index]
+    } else {
+      index <- which.max(root_mass1)
+      d1[active[index]] <- sqrt(excess_mse) / root_mass1[index]
+    }
+    return(list(bias_bound = 0, d0 = d0, d1 = d1))
   }
-  scaled_errors <- sqrt(excess_mse) * direction
-  d0 <- d1 <- numeric(length(w))
-  d0[active] <- head(scaled_errors, length(active)) / root_mass0
-  d1[active] <- tail(scaled_errors, length(active)) / root_mass1
-  bound <- scale * (sqrt(excess_mse) * norm)
+
+  # The gradient itself can overflow even when the risk-scaled bound is finite.
+  log_numerator <- log(w_root) + log(abs(difference))
+  log_gradient <- c(log_numerator - log1p(-q) - log(sqrt(1 - e)),
+                    log_numerator - log(q) - log(sqrt(e)))
+  log_scale <- max(log_gradient)
+  relative_gradient <- log_gradient - log_scale
+  log_norm <- log(sum(exp(2 * relative_gradient))) / 2
+  log_budget <- log(excess_mse) / 2
+  log_direction <- relative_gradient - log_norm
+  log_masses <- log(c(root_mass0, root_mass1))
+  errors <- rep(sign(difference), 2L) * exp(log_budget + log_direction - log_masses)
+  d0[active] <- head(errors, length(active))
+  d1[active] <- tail(errors, length(active))
+  bound <- exp(log_scale + log_budget + log_norm)
   if (!all(is.finite(c(bound, d0, d1)))) {
     stop("The attainable risk bound is outside the finite numeric range.", call. = FALSE)
   }
@@ -132,7 +157,14 @@ fixed_moments <- function(design) {
   effect <- with(design, m1 - 1.0 * m0)
   truth <- sum(design$w * effect)
   envelope <- with(design, sum(aipw_stratum_bias(w, e, q, sign(q - e) * abs(d0), sign(q - e) * abs(d1))))
-  contrast_from_truth <- effect - truth + with(design, d1 - 1.0 * d0)
+
+  # Combine the working errors before introducing the realized unit noise.
+  blended_error <- with(design, q * d0 + (1 - q) * d1)
+  control <- design$e < 1
+  treated <- design$e > 0
+  mean0 <- mean1 <- numeric(nrow(design))
+  mean0[control] <- effect[control] - truth + blended_error[control] / (1 - design$q[control])
+  mean1[treated] <- effect[treated] - truth - blended_error[treated] / design$q[treated]
 
   # Directly enumerate the joint support of X, A and independent Rademacher noise.
   support <- expand.grid(index = seq_len(nrow(design)), treatment = 0:1, noise = c(-1, 1))
@@ -145,30 +177,25 @@ fixed_moments <- function(design) {
   a <- support$treatment
   weight <- x$w * arm_mass / 2
   root_weight <- sqrt(x$w) * sqrt(arm_mass) / sqrt(2)
-  # Use the known noise and prediction error before rounding the absolute score.
   residual <- support$noise - ifelse(a == 1, x$d1, x$d0)
-  adjustment <- ifelse(a == 1, residual / x$q, -residual / (1 - x$q))
-  score_minus_truth <- contrast_from_truth[support$index] + adjustment
+  arm_mean <- ifelse(a == 1, mean1[support$index], mean0[support$index])
+  noise_score <- ifelse(a == 1, support$noise / x$q, -support$noise / (1 - x$q))
+  score_minus_truth <- arm_mean + noise_score
   score <- truth + score_minus_truth
   if (any(!is.finite(score))) stop("The AIPW score is outside the finite numeric range.", call. = FALSE)
 
-  # A common working contrast can be large even when the score variance is small.
-  anchor <- contrast_from_truth[which.max(design$w)]
-  contrast_from_anchor <- contrast_from_truth - anchor
-  scaled_score <- root_weight * (contrast_from_anchor[support$index] + adjustment)
+  # Center the arm means before adding noise so a large common mean cannot erase it.
+  anchor <- arm_mean[which.max(root_weight)]
+  scaled_score <- root_weight * ((arm_mean - anchor) + noise_score)
   mean_from_anchor <- sum(root_weight * scaled_score)
   score_variance <- sum((scaled_score - root_weight * mean_from_anchor)^2)
 
   # An independent calculation from arm-conditional means and unit outcome variance.
   root_mass0 <- with(design, sqrt(w) * sqrt(1 - e))
   root_mass1 <- with(design, sqrt(w) * sqrt(e))
-  control <- design$e < 1
-  treated <- design$e > 0
   scaled_mean0 <- scaled_mean1 <- numeric(nrow(design))
-  scaled_mean0[control] <- root_mass0[control] *
-    (contrast_from_anchor[control] + design$d0[control] / (1 - design$q[control]))
-  scaled_mean1[treated] <- root_mass1[treated] *
-    (contrast_from_anchor[treated] - design$d1[treated] / design$q[treated])
+  scaled_mean0[control] <- root_mass0[control] * (mean0[control] - anchor)
+  scaled_mean1[treated] <- root_mass1[treated] * (mean1[treated] - anchor)
   conditional_mean_from_anchor <- sum(root_mass0 * scaled_mean0 + root_mass1 * scaled_mean1)
   # Multiplying by the square root of the arm mass before squaring preserves rare-arm moments.
   conditional_variance <- sum((root_mass0 / (1 - design$q))^2 + (root_mass1 / design$q)^2 +

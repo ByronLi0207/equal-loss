@@ -65,14 +65,12 @@
     write('hero-nominal', `${100 * view.baseline.nominal_coverage}%`);
     write('hero-result', `${formats.percent(view.baseline.coverage)} versus ${formats.percent(view.comparison.coverage)}`);
     write('hero-truth', formats.fixed(view.baseline.truth));
-    write('hero-mse', formats.four(view.baseline.mse));
-    write('hero-brier', formats.four(view.baseline.brier));
   }
 
   const shortLabels = { cancelling: 'Cancelling', partial: 'Partial', reinforcing: 'Reinforcing' };
   const baselineColor = '#4d4d4d';
   const comparisonColor = '#006699';
-  const fixedResults = ['fixed-results', 'bias-results', 'precision-results'].map(element);
+  const fixedResults = ['coverage-subtitle', 'fixed-results', 'bias-results', 'precision-results'].map(element);
   let fixedAvailable = false;
   let chartWidth;
 
@@ -166,8 +164,9 @@
       + 'The horizontal axis shows sample size on a base-two logarithmic scale.');
     write('plot-nominal', nominalPercent);
     const basis = state.metric === 'normal_coverage' ? 'Population score SD and fixed interval width'
-      : `${integers.format(view.paired.replicates)} paired runs per size`;
-    write('coverage-subtitle', basis);
+      : `${integers.format(view.paired.replicates)} pairs per size`;
+    const measure = element('metric').selectedOptions[0].textContent;
+    write('coverage-subtitle', `${measure} · ${basis}`);
     element('coverage-readout').classList.toggle('visually-hidden', isInitialView());
     element('coverage-readout').replaceChildren(
       create('strong', baselinePercent), ' with cancelling errors and ',
@@ -232,8 +231,8 @@
   }
 
   const precisionFields = [
-    ['Prediction MSE', 'mse', formats.four],
-    ['Propensity Brier score', 'brier', formats.four],
+    ['Population outcome MSE', 'mse', formats.four],
+    ['Population propensity Brier score', 'brier', formats.four],
     ['Exact AIPW bias', 'bias', formats.signed],
     ['Standardized bias (B / exact SE)', 'standardized_bias', formats.signed],
     ['Empirical estimator SD', 'empirical_sd', formats.four],
@@ -246,8 +245,9 @@
   ];
 
   function showPrecision(view) {
-    const design = ['overlap', 'rate'].map(id => element(id).selectedOptions[0].textContent);
-    write('precision-context', `Table 1. ${integers.format(state.n)} observations · ${design.join(' · ')}`);
+    const overlap = element('overlap').selectedOptions[0].textContent;
+    const rate = element('rate').selectedOptions[0].textContent;
+    write('precision-context', `Table 1. ${integers.format(state.n)} observations · ${overlap} overlap · ${rate}`);
     write('precision-comparison', labels[state.comparison]);
     const rows = precisionFields.map(([label, key, format]) => (
       resultRow(label, format(view.baseline[key], view.baseline), format(view.comparison[key], view.comparison))
@@ -307,8 +307,8 @@
     ['U-only Wald coverage', row => refitCoverage(row, 'u')],
     ['V-only Wald coverage', row => refitCoverage(row, 'v')],
     ['Correctly specified benchmark', row => refitCoverage(row, 'correct')],
-    ['Coverage gap (U − V)', row => formats.points(row.coverage_diff)],
-    ['Paired gap Monte Carlo SE', row => formats.points(row.paired_mcse)],
+    ['Coverage gap (U − V)', (_, contrast) => formats.points(contrast.difference)],
+    ['Paired gap Monte Carlo SE', (_, contrast) => formats.points(contrast.mcse)],
     ['U-only empirical SD / mean SE', row => `${formats.four(row.empirical_sd_u)} / ${formats.four(row.mean_se_u)}`],
     ['V-only empirical SD / mean SE', row => `${formats.four(row.empirical_sd_v)} / ${formats.four(row.mean_se_v)}`],
     ['U-only coverage with estimated first-order SE', row => refitCoverage(row, 'feasible_u')],
@@ -371,15 +371,20 @@
     const results = element('refit-results');
     try {
       const selection = data.refit.filter(row => row?.overlap === overlap.value && row.n === n);
-      const all = selection.find(row => row.subset === 'all');
-      const tie = selection.find(row => row.subset === 'tie');
-      if (!all || all.reps_total < 1 || all.reps_subset !== all.reps_total || (tie && tie.reps_subset !== all.tie_count)) {
+      const [all, ...extraAll] = selection.filter(row => row.subset === 'all');
+      const [tie, ...extraTies] = selection.filter(row => row.subset === 'tie');
+      const tieSize = tie ? tie.reps_subset : 0;
+      if (!all || extraAll.length || extraTies.length || all.reps_total < 1
+        || all.reps_subset !== all.reps_total || tieSize !== all.tie_count) {
         throw new Error('Incomplete refit slice.');
       }
       const { coverage: tieRate } = lab.coverageFromCounts(all.tie_count, all.reps_total);
       const tieMcse = Math.sqrt(tieRate * (1 - tieRate) / all.reps_total);
-      const hasTies = tie?.reps_subset > 0;
-      const rows = refitFields.map(([label, value]) => resultRow(label, value(all), hasTies ? value(tie) : '—'));
+      const allContrast = lab.refitComparison(all);
+      const tieContrast = tieSize > 0 ? lab.refitComparison(tie) : null;
+      const rows = refitFields.map(([label, value]) => (
+        resultRow(label, value(all, allContrast), tieContrast ? value(tie, tieContrast) : '—')
+      ));
       const tied = `${integers.format(all.tie_count)} of ${integers.format(all.reps_total)}`;
       const seed = Number.isSafeInteger(all.seed) ? ` (seed ${all.seed})` : '';
       write('refit-caption', `Table 2. Refitted coverage at ${scenario}${seed}.`);

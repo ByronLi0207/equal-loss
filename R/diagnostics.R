@@ -52,7 +52,14 @@ coverage_reference <- function(bias, score_sd, n, level = .95) {
   if (any(score_sd <= 0) || any(n < 2 | n != floor(n)) || any(level <= 0 | level >= 1)) {
     stop("score_sd must be positive, n an integer of at least two, and level between zero and one")
   }
+  level <- rep_len(level, max(sizes))
   critical <- stats::qnorm((1 - level) / 2, lower.tail = FALSE)
   shift <- (abs(bias) / score_sd) * sqrt(n)
-  stats::pnorm(critical - shift) - stats::pnorm(-critical - shift)
+  coverage <- stats::pnorm(critical - shift) - stats::pnorm(-critical - shift)
+  # For very narrow intervals the density ratio gives the probability up to
+  # second order in the interval width, avoiding both CDF subtractions.
+  narrow <- level < sqrt(.Machine$double.eps)
+  coverage[narrow] <- (level * exp(-(shift / sqrt(2))^2))[narrow]
+  coverage[shift == 0] <- level[shift == 0]
+  coverage
 }

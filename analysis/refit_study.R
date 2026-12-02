@@ -1,15 +1,41 @@
 # Refit studies with pooled and candidate-specific propensities.
+refit_grid_config <- function() {
+  scenarios <- expand.grid(n = c(1000L, 4000L, 8000L), overlap = c("good", "weak"), stringsAsFactors = FALSE)
+  list(scenarios = scenarios, reps = 6000L, validation_n = 2000L, seed = 20261203L)
+}
+
+refit_grid_seed <- function(seed) {
+  set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+}
+
+# Replay the archived stream through the requested scenario. Only the target
+# scenario needs fitted models because estimation itself uses no random draws.
+replay_refit_summary <- function(overlap, n) {
+  grid <- refit_grid_config()
+  scenarios <- grid$scenarios
+  index <- which(scenarios$overlap == overlap & scenarios$n == n)
+  if (length(overlap) != 1L || length(n) != 1L || length(index) != 1L) {
+    stop("Choose one overlap and sample size from the main refit grid.")
+  }
+  refit_grid_seed(grid$seed)
+  for (i in seq_len(index)) {
+    design <- refit_design(scenarios$overlap[i])
+    counts <- refit_count_draws(design, scenarios$n[i], grid$reps, grid$validation_n)
+  }
+  draws <- refit_draws(design, counts$fold_one, counts$fold_two, counts$holdout, grid$validation_n)
+  cbind(refit_summarize(draws, design, n), seed = grid$seed, rng_grid_index = index)
+}
+
 run_refit_study <- function(output_dir = "validation") {
   dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
-  overlaps <- c("good", "weak")
-  sample_sizes <- c(1000L, 4000L, 8000L)
-  validation_n <- 2000L
-  reps <- 6000L
-  seed <- 20261203L
+  grid <- refit_grid_config()
+  overlaps <- unique(grid$scenarios$overlap)
+  validation_n <- grid$validation_n
+  reps <- grid$reps
+  seed <- grid$seed
   perturbation_n <- 4000L
   v_scale <- 1.5
-  RNGkind("Mersenne-Twister", "Inversion", "Rejection")
-  set.seed(seed)
+  refit_grid_seed(seed)
   main_designs <- lapply(overlaps, refit_design)
   perturbed_designs <- lapply(overlaps, refit_design, v_scale = v_scale)
   summarize_design <- function(design, sizes) {
@@ -23,8 +49,11 @@ run_refit_study <- function(output_dir = "validation") {
     utils::write.csv(table, file.path(output_dir, name), row.names = FALSE, na = "")
   }
   collect <- function(designs, f, ...) do.call(rbind, lapply(designs, f, ...))
-  results <- collect(main_designs, summarize_design, sizes = sample_sizes)
-  results$seed <- seed
+  results <- do.call(rbind, lapply(seq_len(nrow(grid$scenarios)), function(i) {
+    scenario <- grid$scenarios[i, ]
+    summary <- summarize_design(refit_design(scenario$overlap), scenario$n)
+    cbind(summary, seed, rng_grid_index = i)
+  }))
   write_result(results, "refit_summary.csv")
 
   all_designs <- c(main_designs, perturbed_designs)

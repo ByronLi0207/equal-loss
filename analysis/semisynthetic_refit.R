@@ -1,6 +1,8 @@
 # Empirical covariates with known synthetic assignment and potential outcomes.
 semisynthetic_refit_design <- function(fixture = "data/statcan_cma_2019.csv") {
   rates <- utils::read.csv(fixture, encoding = "UTF-8")
+  missing <- setdiff(c("year", "dguid", "employment_rate", "participation_rate"), names(rates))
+  if (length(missing)) stop("The CMA fixture is missing required columns: ", paste(missing, collapse = ", "), ".")
   valid_rate <- function(x) is.numeric(x) && all(is.finite(x) & x >= 0 & x <= 100)
   if (nrow(rates) != 33L || anyNA(rates$year) || !all(rates$year == 2019L) ||
       length(rates$dguid) != 33L || anyDuplicated(rates$dguid) ||
@@ -15,6 +17,11 @@ semisynthetic_refit_design <- function(fixture = "data/statcan_cma_2019.csv") {
   if (u_scale == 0 || v_scale == 0) stop("Both rates must vary across CMAs.")
   u <- (rates$employment_rate - u_center) / u_scale
   v <- (rates$participation_rate - v_center) / v_scale
+  # Both treatment strata have positive mass at every CMA, so rank of the
+  # standardized support detects an affine relation in either arm's projection.
+  if (qr(cbind(1, u, v), tol = sqrt(.Machine$double.eps))$rank < 3L) {
+    stop("Employment and participation rates must not have an affine relationship.")
+  }
   shift <- 0.42
   e <- 0.5 + shift * u
   arm_mass <- cbind(1 - e, e) / nrow(rates)
@@ -43,7 +50,8 @@ semisynthetic_refit_design <- function(fixture = "data/statcan_cma_2019.csv") {
        nominal_coverage = 0.95, mse_tolerance = 0.005, mse_u = 1 + c^2 * omitted_v_risk,
        mse_v = 1 + b^2 * omitted_u_risk, brier = mean(e) * (1 - mean(e)),
        bias_u = bias_u, bias_v = bias_v,
-       u_center = u_center, v_center = v_center, u_scale = u_scale, v_scale = v_scale)
+       u_center = u_center, v_center = v_center, u_scale = u_scale, v_scale = v_scale,
+       covariate_correlation = stats::cor(u, v))
 }
 
 semisynthetic_refit_sample <- function(n, design) {
@@ -69,7 +77,8 @@ run_semisynthetic_refit <- function(validation, fixture = "data/statcan_cma_2019
     b, c, truth = tau, nominal_coverage, mse_tolerance,
     population_mse_u = mse_u, population_mse_v = mse_v, population_brier = brier, bias_u, bias_v
   ))
-  table <- cbind(configuration, comparison, tie_rate = comparison$tie_count / replicates)
+  table <- cbind(configuration, comparison, tie_rate = comparison$tie_count / replicates,
+                 covariate_correlation = design$covariate_correlation)
   utils::write.csv(table, file.path(validation, "refit_semisynthetic_selection.csv"), row.names = FALSE, na = "")
   invisible(table)
 }

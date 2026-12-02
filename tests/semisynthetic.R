@@ -6,6 +6,26 @@ support <- design$support
 stopifnot(nrow(support) == 33L, abs(mean(support$u)) < 1e-14, abs(mean(support$v)) < 1e-14,
           max(abs(support$u)) == 1, max(abs(support$v)) == 1)
 stopifnot(max(abs(range(support$e) - c(0.08, 0.8684243792325055))) < 1e-12)
+stopifnot(length(design$covariate_correlation) == 1L,
+          abs(design$covariate_correlation - 0.983705911037283) < 1e-12)
+
+expect_bad_fixture <- function(rates, expected) {
+  path <- tempfile(fileext = ".csv")
+  on.exit(unlink(path))
+  utils::write.csv(rates, path, row.names = FALSE, fileEncoding = "UTF-8")
+  error <- tryCatch(semisynthetic_refit_design(path), error = conditionMessage)
+  stopifnot(is.character(error), grepl(expected, error, fixed = TRUE))
+}
+rates <- utils::read.csv("data/statcan_cma_2019.csv", encoding = "UTF-8")
+expect_bad_fixture(rates[names(rates) != "year"], "year")
+invalid_year <- rates
+invalid_year$year[1L] <- NA_integer_
+expect_bad_fixture(invalid_year, "2019")
+for (sign in c(-1, 1)) {
+  affine <- rates
+  affine$participation_rate <- 60 + sign * (affine$employment_rate - 60) / 2
+  expect_bad_fixture(affine, "affine")
+}
 
 # Independently solve each weighted arm regression over the 33-point population.
 population <- function(feature) {

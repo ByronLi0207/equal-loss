@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { summarize, plotPoints, pairedFromCounts, coverageComparison, coverageFromCounts } = require('../docs/lab.js');
+const { summarize, plotPoints, pairedFromCounts, coverageComparison, refitComparison, coverageFromCounts } = require('../docs/lab.js');
 
 const slice = { overlap: 'good', rate: 'fixed', n: 4000 };
 const shared = { ...slice, replicates: 10, truth: 1, nominal_coverage: 0.95, mse: 1.1225,
@@ -65,6 +65,14 @@ assert.equal(centered.difference, -0.1);
 assert.ok(Math.abs(centered.mcse - Math.sqrt(0.29 / 9)) < 1e-15);
 assert.throws(() => coverageComparison(view, 'wrong'), /unknown/i);
 
+const refit = { reps_subset: 10, u_only_covered: 5, v_only_covered: 1, both_covered: 2,
+  neither_covered: 2, cover_count_u: 7, cover_count_v: 3, coverage_diff: 0.01, paired_mcse: 0.01 };
+const refitContrast = refitComparison(refit);
+assert.equal(refitContrast.difference, 0.4);
+assert.ok(Math.abs(refitContrast.mcse - Math.sqrt(0.44 / 9)) < 1e-15);
+assert.throws(() => refitComparison({ ...refit, neither_covered: 3 }), /inconsistent refit coverage counts/i);
+assert.throws(() => refitComparison({ ...refit, cover_count_u: 6 }), /inconsistent refit coverage counts/i);
+
 const zero = coverageFromCounts(0, 6000);
 assert.equal(zero.coverage, 0);
 assert.equal(zero.lower, 0);
@@ -72,4 +80,4 @@ assert.equal((100 * zero.upper).toFixed(3), '0.064');
 assert.equal(coverageFromCounts(6000, 6000).upper, 1);
 assert.deepEqual(coverageFromCounts(0, 0), { coverage: null, lower: null, upper: null });
 assert.throws(() => coverageFromCounts(1, 0), /coverage counts/i);
-console.log('Demo model checks passed (fixed selection, metric-specific comparisons, sparse pairs and Wilson bounds).');
+console.log('Demo model checks passed (fixed selection, paired refit counts, sparse pairs and Wilson bounds).');

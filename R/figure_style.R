@@ -49,7 +49,8 @@ figure_text <- function(x, y, label, size = 1, color = figure_ink, font = 1, adj
   graphics::text(x, y, label, cex = size, col = color, font = font, adj = adj, family = family, xpd = NA)
 }
 
-with_figure <- function(path, height, title, subtitle, note, source, draw, title_size = 2.24, footer_size = 0.95) {
+with_figure <- function(path, height, title, subtitle, note, source, draw,
+                        title_size = 2.24, subtitle_size = 1.17, footer_size = 0.95) {
   typefaces <- figure_typefaces()
   grDevices::png(path, width = 1600, height = height, res = 144, pointsize = 12,
                  type = typefaces$device, bg = "white")
@@ -62,9 +63,10 @@ with_figure <- function(path, height, title, subtitle, note, source, draw, title
   for (i in seq_along(title)) {
     figure_text(0.07, 0.927 - (i - 1) * title_step / height, title[i], title_size, font = 2, adj = c(0, 1))
   }
+  subtitle_step <- 31 * subtitle_size / 1.17
   for (i in seq_along(subtitle)) {
-    figure_text(0.07, 0.927 - (length(title) * title_step + 12 + (i - 1) * 31) / height,
-                subtitle[i], 1.17, figure_dek, font = 3, adj = c(0, 1), family = typefaces$serif)
+    figure_text(0.07, 0.927 - (length(title) * title_step + 12 + (i - 1) * subtitle_step) / height,
+                subtitle[i], subtitle_size, figure_dek, font = 3, adj = c(0, 1), family = typefaces$serif)
   }
   draw()
   footer_scale <- footer_size / 0.95

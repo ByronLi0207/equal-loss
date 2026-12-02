@@ -57,7 +57,8 @@ make_figures <- function(validation, figures) {
   sample_axis <- expression("Observations per simulation (" * log[2] * " scale)")
   title <- c(sprintf("Coverage was %s with cancelling errors", coverage_percent(focal$coverage[1L])),
              sprintf("and %s with reinforcing errors.", coverage_percent(focal$coverage[3L])))
-  subtitle <- c("Fixed working models have equal expected prediction losses.",
+  outcome_risk <- sprintf("Expected factual outcome MSE was %.4f for each pattern.", focal$mse[1L])
+  subtitle <- c(outcome_risk,
                 sprintf("Better overlap, %s paired runs per size, nominal %.0f%% AIPW intervals.",
                         figure_count(focal$replicates[1L]), 100 * nominal))
   note <- sprintf("The paired gap at %s observations was %.2f percentage points (Monte Carlo SE %.2f points).",
@@ -80,9 +81,9 @@ make_figures <- function(validation, figures) {
     figure_text(0.51, 0.186, sample_axis, 0.99, figure_dek, adj = c(0.5, 0.5))
   })
 
-  cover_subtitle <- c("Equal expected prediction losses. Better overlap and fixed working models.",
-                      sprintf("Nominal %.0f%% AIPW intervals across %s paired runs of %s observations.",
-                              100 * nominal, figure_count(focal$replicates[1L]), figure_count(focus_n)))
+  cover_subtitle <- c(outcome_risk,
+                      sprintf("Better overlap. %s paired AIPW runs, %s observations each.",
+                              figure_count(focal$replicates[1L]), figure_count(focus_n)))
   cover_note <- sprintf("Paired gap %.2f percentage points. Monte Carlo SE %.2f points.",
                         100 * focus_pair$coverage_diff, 100 * focus_pair$paired_mcse)
   with_figure(file.path(figures, "cover.png"), 1200, title, cover_subtitle, cover_note, fixed_sources, function() {
@@ -98,7 +99,7 @@ make_figures <- function(validation, figures) {
     figure_text(x(nominal), 0.687, sprintf("Nominal %.0f%%", 100 * nominal),
                 1.20, figure_dek, adj = c(0.5, 0.5))
     for (i in c(1L, 3L)) {
-      center <- if (i == 1L) 0.552 else 0.397
+      center <- if (i == 1L) 0.546 else 0.399
       end <- x(focal$coverage[i])
       fill <- if (i == 1L) figure_light else figure_blue
       graphics::rect(x(0), center - 0.066, end, center + 0.066, col = fill, border = NA)
@@ -106,7 +107,7 @@ make_figures <- function(validation, figures) {
       figure_text(end + 0.016, center, coverage_percent(focal$coverage[i]), 1.47, font = 2)
     }
     graphics::segments(x(nominal), chart_bottom, x(nominal), chart_top, col = figure_dek, lty = 2, lwd = 1.05)
-  }, title_size = 2.55, footer_size = 1.35)
+  }, title_size = 2.55, subtitle_size = 1.58, footer_size = 1.35)
 
   slow_end <- subset(fixed, n == max(sizes) & rate == "slower" & alignment == "reinforcing")
   slower_values <- slow_end$coverage[match(c("good", "weak"), slow_end$overlap)]

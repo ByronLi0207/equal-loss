@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stabilized extreme-propensity bounds, near-cancelling scores and small-level normal coverage. Preserved available interval results when sparse samples prevent a sandwich estimate.
+- Added single-setting replay for the main refit stream, an overlap comparison at fixed outcome signal, and nonlinear model selection without risk calibration. Validated dates and rank in the public covariate extract.
+- Made the fixed validation losses follow the selected plot, checked refit tie membership, and reconstructed paired coverage gaps from counts. Simplified secondary plot controls and enlarged the cover's factual MSE subtitle.
 - Stabilized refit score variance at large treatment effects and corrected fold weighting for grouped propensities. Checked validation sample totals and fixed integer and impossible-arm boundary errors.
 - Added a choice-frequency-matched random comparison, continuous sandwich and Gaussian references, and a semi-synthetic experiment using archived Canadian covariates.
 - Labeled the sample-size axes, clarified the simulated effect and coverage level, placed plot controls by the chart, and tightened the cover.

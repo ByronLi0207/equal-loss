@@ -23,7 +23,13 @@ refit_sandwich_se <- function(counts, design, first_fold_share = 0.5) {
   cells <- design$cells
   atoms <- design$atoms
   fit <- refit_fit(counts, design, "u")
-  if (any(fit$fallback)) stop("The sandwich comparison requires both arms in each U group.")
+  # The unsmoothed equations need both arms in each U group. A sparse column
+  # leaves its sandwich SE unavailable without affecting the other repetitions.
+  available <- !fit$fallback
+  standard_error <- rep(NA_real_, ncol(counts))
+  if (!any(available)) return(standard_error)
+  counts <- counts[, available, drop = FALSE]
+  fit <- lapply(fit[c("q", "m0", "m1")], function(m) m[, available, drop = FALSE])
   n <- colSums(counts)
   # A grouped propensity already makes the training derivatives vanish.
   adjust_fold_weights <- first_fold_share != 0.5 && !isTRUE(design$propensity_by_group)
@@ -50,16 +56,24 @@ refit_sandwich_se <- function(counts, design, first_fold_share = 0.5) {
     imbalance <- (1 - 2 * first_fold_share)^2 / (first_fold_share * (1 - first_fold_share))
     squared <- squared + imbalance * sum_squares(score - pooled_score)
   }
-  sqrt(squared) / n
+  standard_error[available] <- sqrt(squared) / n
+  standard_error
 }
 
 refit_interval_pair <- function(first, second) {
+  total <- length(first)
+  if (total != length(second)) stop("Coverage indicators must refer to the same repetitions.")
+  available <- !is.na(first) & !is.na(second)
+  first <- first[available]
+  second <- second[available]
   difference <- first - second
   count <- length(difference)
   data.frame(both = sum(first & second), first_only = sum(first & !second),
              second_only = sum(!first & second), neither = sum(!first & !second),
              discordant = sum(first != second), coverage_diff = if (count > 0L) mean(difference) else NA_real_,
-             paired_mcse = if (count > 1L) stats::sd(difference) / sqrt(count) else NA_real_)
+             paired_mcse = if (count > 1L) stats::sd(difference) / sqrt(count) else NA_real_,
+             available_replicates = count, unavailable_replicates = total - count,
+             unavailable_rate = if (total > 0L) (total - count) / total else NA_real_)
 }
 
 refit_bootstrap_scenario <- function(overlap, n, first_n, seed, replicates, bootstrap_reps) {
@@ -80,21 +94,27 @@ refit_bootstrap_scenario <- function(overlap, n, first_n, seed, replicates, boot
   se <- list(score = original$se, feasible = original$se_feasible,
              sandwich = refit_sandwich_se(fold_one + fold_two, design, first_fold_share),
              bootstrap = bootstrap_se)
-  hits <- lapply(se, function(standard_error) abs(original$estimate - design$tau) <= z * standard_error)
+  hits <- lapply(se, function(standard_error) {
+    ifelse(is.finite(standard_error), abs(original$estimate - design$tau) <= z * standard_error, NA)
+  })
   config <- data.frame(seed, overlap, n, first_fold_n = first_n, second_fold_n = n - first_n,
                        replicates, bootstrap_reps)
   rows <- lapply(names(se), function(method) {
     standard_error <- se[[method]]
     covered <- hits[[method]]
-    p <- mean(covered)
-    paired_difference <- covered - original$coverage
+    available <- !is.na(covered)
+    count <- sum(available)
+    p <- if (count > 0L) mean(covered[available]) else NA_real_
+    paired_score <- refit_interval_pair(covered, original$coverage)
+    mean_se <- if (count > 0L) mean(standard_error[available]) else NA_real_
     data.frame(method, config,
-               nominal_coverage = design$coverage_level, cover_count = sum(covered), coverage = p,
-               coverage_mcse = sqrt(p * (1 - p) / replicates),
-               coverage_difference_vs_score = mean(paired_difference),
-               paired_mcse_vs_score = stats::sd(paired_difference) / sqrt(replicates),
-               empirical_estimator_sd = stats::sd(original$estimate), mean_se = mean(standard_error),
-               mean_width = 2 * z * mean(standard_error))
+               nominal_coverage = design$coverage_level, cover_count = sum(covered[available]), coverage = p,
+               coverage_mcse = sqrt(p * (1 - p) / count),
+               coverage_difference_vs_score = paired_score$coverage_diff,
+               paired_mcse_vs_score = paired_score$paired_mcse,
+               empirical_estimator_sd = stats::sd(original$estimate[available]), mean_se,
+               mean_width = 2 * z * mean_se, available_replicates = count,
+               unavailable_replicates = replicates - count, unavailable_rate = (replicates - count) / replicates)
   })
   pairs <- utils::combn(names(se), 2L, simplify = FALSE, FUN = function(methods) {
     data.frame(config, first = methods[1L], second = methods[2L],
@@ -104,12 +124,11 @@ refit_bootstrap_scenario <- function(overlap, n, first_n, seed, replicates, boot
 }
 
 run_refit_bootstrap <- function(validation) {
-  scenarios <- data.frame(overlap = c("weak", "good", "weak", "weak"),
-                          n = c(4000L, 4000L, 1000L, 4000L), first_n = c(2000L, 2000L, 500L, 3200L),
-                          seed = c(20261207L, 20261220L, 20261221L, 20261222L))
-  results <- Map(function(overlap, n, first_n, seed) {
-    refit_bootstrap_scenario(overlap, n, first_n, seed, replicates = 1000L, bootstrap_reps = 399L)
-  }, scenarios$overlap, scenarios$n, scenarios$first_n, scenarios$seed)
+  scenarios <- data.frame(overlap = c("weak", "good", "weak", "weak", "weak"),
+                          n = c(4000L, 4000L, 1000L, 4000L, 100L), first_n = c(2000L, 2000L, 500L, 3200L, 80L),
+                          seed = c(20261207L, 20261220L, 20261221L, 20261222L, 1L),
+                          replicates = c(rep(1000L, 4L), 100L), bootstrap_reps = c(rep(399L, 4L), 199L))
+  results <- do.call(Map, c(list(f = refit_bootstrap_scenario), as.list(scenarios)))
   files <- c(summary = "refit_bootstrap.csv", pairs = "refit_interval_pairs.csv")
   for (field in names(files)) {
     utils::write.csv(do.call(rbind, lapply(results, `[[`, field)), file.path(validation, files[[field]]),

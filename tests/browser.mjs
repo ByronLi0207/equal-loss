@@ -92,13 +92,33 @@ function inspectPage() {
   const pageErrors = [];
   window.addEventListener('error', event => pageErrors.push(event.message));
   const defaultReadoutClass = byId('coverage-readout').className;
-  const scenarioControlsVisible = ['overlap', 'rate', 'comparison', 'metric'].every(id => (
+  const isVisible = id => (
     byId(id).checkVisibility() && !byId(id).closest('details:not([open])')
-  ));
+  );
+  const scenarioControlsVisible = ['sample-size', 'overlap', 'rate'].every(isVisible);
+  const compactCurves = ['comparison', 'metric'].every(id => !isVisible(id));
+  byId('plot-options')?.querySelector('summary').click();
+  const curveControlsOpen = ['comparison', 'metric'].every(isVisible);
   const introduction = [...document.querySelectorAll('main > p:not(.byline)')].slice(0, 2).map(p => p.textContent).join(' ');
   const figureCaption = document.querySelector('#fixed figcaption').textContent;
   const xAxisLabel = text('x-axis-label');
   const plotDescription = text('plot-desc');
+  select('overlap', 'weak');
+  select('rate', 'faster');
+  const precisionRows = [...byId('precision-rows').rows];
+  const currentCoverage = globalThis.EQUAL_LOSS_DATA.coverage.find(row => (
+    row.overlap === 'weak' && row.rate === 'faster' && row.n === 4000 && row.alignment === 'reinforcing'
+  ));
+  const changedPrecision = {
+    context: text('precision-context'),
+    description: text('precision-description'),
+    mse: precisionRows.find(row => row.cells[0].textContent.includes('MSE')).cells[2].textContent,
+    brier: precisionRows.find(row => row.cells[0].textContent.includes('Brier score')).cells[2].textContent,
+    expectedMse: currentCoverage.mse.toFixed(4),
+    expectedBrier: currentCoverage.brier.toFixed(4),
+  };
+  select('rate', 'fixed');
+  select('overlap', 'good');
   const charts = {};
   for (const metric of ['coverage', 'normal_coverage', 'centered_coverage']) {
     select('metric', metric);
@@ -125,6 +145,7 @@ function inspectPage() {
     message: byId('fixed-error')?.textContent,
     role: byId('fixed-error')?.getAttribute('role'),
     plotVisible: Boolean(byId('coverage-plot').getClientRects().length),
+    measureVisible: isVisible('coverage-subtitle'),
     precisionVisible: Boolean(byId('precision-rows').getClientRects().length),
     biasVisible: Boolean(byId('strata').getClientRects().length),
   });
@@ -143,6 +164,19 @@ function inspectPage() {
   const sensitivityAtBaseline = [...byId('sensitivity-rows').rows].find(row => (
     row.cells[0].textContent === '2,000' && row.cells[1].textContent === '0.005'
   )).cells[2].textContent;
+  const rows = globalThis.EQUAL_LOSS_DATA.refit;
+  const baseline = rows.find(row => row.overlap === 'good' && row.n === 4000 && row.subset === 'all');
+  const contrastText = () => [...byId('refit-rows').rows].filter(row => (
+    /^(Coverage gap|Paired gap Monte Carlo SE)/.test(row.cells[0].textContent)
+  )).map(row => row.cells[1].textContent);
+  const originalContrast = contrastText();
+  const { coverage_diff: coverageDiff, paired_mcse: pairedMcse } = baseline;
+  baseline.coverage_diff = 0.01;
+  baseline.paired_mcse = 0.01;
+  select('refit-n', '4000');
+  const contrastWithCorruptFields = contrastText();
+  baseline.coverage_diff = coverageDiff;
+  baseline.paired_mcse = pairedMcse;
   select('refit-overlap', 'weak');
   const feasibleRefit = text('refit-rows');
   const independent = byId('refit-independent');
@@ -156,7 +190,6 @@ function inspectPage() {
     gates: byId('independent-gates')?.textContent,
     rows: byId('independent-rows')?.textContent,
   };
-  const rows = globalThis.EQUAL_LOSS_DATA.refit;
   const isWeakEnd = row => row.overlap === 'weak' && row.n === 8000;
   const all = rows.find(row => isWeakEnd(row) && row.subset === 'all');
   const originalCount = all.cover_count_u;
@@ -179,7 +212,12 @@ function inspectPage() {
   select('refit-overlap', 'weak');
   const refit = text('refit-rows');
   const nearTieIndex = rows.findIndex(row => isWeakEnd(row) && row.subset === 'tie');
-  const tie = rows[nearTieIndex];
+  const [tie] = rows.splice(nearTieIndex, 1);
+  select('refit-n', '8000');
+  const missingNonemptyTie = refitState();
+  rows.splice(nearTieIndex, 0, tie);
+  select('refit-n', '8000');
+  const recoveredTie = refitState();
   all.tie_count = 0;
   all.tie_rate = 0;
   tie.reps_subset = 0;
@@ -189,12 +227,14 @@ function inspectPage() {
   rows.splice(nearTieIndex, 1);
   select('refit-n', '8000');
   const missingTieRows = text('refit-rows');
+  byId('plot-options').open = false;
   return {
     charts, headline, coverageReadout, refit, feasibleRefit, sparseRefit, nearTieCells, missingTieRows, independentRefit,
-    introduction, figureCaption, xAxisLabel, plotDescription, scenarioControlsVisible,
+    introduction, figureCaption, xAxisLabel, plotDescription, scenarioControlsVisible, compactCurves, curveControlsOpen,
     defaultReadoutClass, dynamicReadoutClass, smallReference, tinyReference,
     zeroHits, zeroReadout, missingFixed, corruptFixed, recoveredFixed, pageErrors,
     badRefit, recoveredRefit, baselineSeedCaption, baselineTieRate, sensitivitySeedNote, sensitivityAtBaseline,
+    changedPrecision, originalContrast, contrastWithCorruptFields, missingNonemptyTie, recoveredTie,
     bodyWidth: document.documentElement.clientWidth,
     scrollWidth: document.documentElement.scrollWidth,
     error: text('data-error'),
@@ -312,6 +352,21 @@ assert.match(output.introduction, /augmented inverse probability weighting \(AIP
 assert.match(output.introduction, /better overlap and fixed errors/i);
 assert.match(output.figureCaption, /simulated average treatment effect is 1\.000\./i);
 assert.match(output.figureCaption, /dashed line marks the nominal 95% coverage level\./i);
+assert.deepEqual(output.originalContrast, ['63.47 pp', '0.71 pp']);
+assert.deepEqual({
+  selectedLosses: /4,000 observations.*Weaker.*Faster/.test(output.changedPrecision.context)
+    && output.changedPrecision.mse === output.changedPrecision.expectedMse
+    && output.changedPrecision.brier === output.changedPrecision.expectedBrier
+    && !/1\.1225|0\.1642/.test(output.changedPrecision.description),
+  contrastFromCounts: output.originalContrast.join('|') === output.contrastWithCorruptFields.join('|'),
+  missingPositiveTie: output.missingNonemptyTie.alertRole === 'alert' && !output.missingNonemptyTie.alertHidden
+    && !output.missingNonemptyTie.rowsVisible && !output.missingNonemptyTie.titleVisible,
+  tieRecovers: output.recoveredTie.alertHidden && output.recoveredTie.rowsVisible && output.recoveredTie.titleVisible,
+  compactSecondaryChoices: output.compactCurves && output.curveControlsOpen,
+}, {
+  selectedLosses: true, contrastFromCounts: true, missingPositiveTie: true, tieRecovers: true, compactSecondaryChoices: true,
+}, JSON.stringify({ precision: output.changedPrecision, originalContrast: output.originalContrast,
+  contrastWithCorruptFields: output.contrastWithCorruptFields, missingNonemptyTie: output.missingNonemptyTie }));
 assert.deepEqual({
   scopedAlert: output.badRefit.alertRole === 'alert' && !output.badRefit.alertHidden
     && /8,000 observations.*weaker overlap/i.test(output.badRefit.alert),
@@ -319,10 +374,10 @@ assert.deepEqual({
   didRecover: output.recoveredRefit.rowsVisible && output.recoveredRefit.titleVisible && output.recoveredRefit.alertHidden,
   independentViewAvailable: output.badRefit.sensitivityAvailable && output.badRefit.fixedPlotVisible,
   noUnhandledError: output.pageErrors.length === 0,
-  allScenarioControlsVisible: output.scenarioControlsVisible,
+  scenarioControlsVisible: output.scenarioControlsVisible,
 }, {
   scopedAlert: true, noPriorTable: true, didRecover: true, independentViewAvailable: true, noUnhandledError: true,
-  allScenarioControlsVisible: true,
+  scenarioControlsVisible: true,
 }, JSON.stringify(output.badRefit));
 assert.match(output.baselineSeedCaption, /4,000 observations.*seed 20261203/);
 assert.match(output.baselineTieRate, /60\.85%/);
@@ -339,7 +394,8 @@ assert.deepEqual({
   zeroHitsHasWilson: /0\/6,000 hits.*Wilson upper 0\.064%/.test(output.zeroHits),
   zeroReadoutHasWilson: /0\/6,000 hits.*Wilson upper 0\.064%/.test(output.zeroReadout),
   missingFixedHasAlert: output.missingFixed.role === 'alert' && /4,000 observations.*weaker overlap/i.test(output.missingFixed.message),
-  missingFixedHidesPriorResults: !output.missingFixed.plotVisible && !output.missingFixed.precisionVisible && !output.missingFixed.biasVisible,
+  missingFixedHidesPriorResults: !output.missingFixed.plotVisible && !output.missingFixed.measureVisible
+    && !output.missingFixed.precisionVisible && !output.missingFixed.biasVisible,
   corruptFixedHasAlert: output.corruptFixed.role === 'alert' && /4,000 observations.*weaker overlap/i.test(output.corruptFixed.message),
   corruptFixedHidesPriorResults: !output.corruptFixed.plotVisible,
   recovers: output.recoveredFixed.plotVisible && output.recoveredFixed.precisionVisible && output.recoveredFixed.biasVisible

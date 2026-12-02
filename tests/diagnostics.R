@@ -17,6 +17,10 @@ stopifnot(isTRUE(all.equal(coverage_reference(0, 2, 100), .95)),
           coverage_reference(1, 2, 1e5) < 1e-8)
 stopifnot(isTRUE(all.equal(coverage_reference(1e308, 1e308, 4), coverage_reference(1, 1, 4))),
           coverage_reference(1e308, 1, 4, 1 - .Machine$double.eps / 2) == 0)
+stopifnot(identical(coverage_reference(0, 2, 100, 1e-20), 1e-20),
+          isTRUE(all.equal(coverage_reference(c(0, .2), 2, 100, 1e-20) / 1e-20, c(1, exp(-.5)))),
+          isTRUE(all.equal(coverage_reference(.2, 2, 100, c(.95, 1e-20)),
+                           c(coverage_reference(.2, 2, 100), 1e-20 * exp(-.5)))))
 rejects <- function(expr) inherits(try(force(expr), silent = TRUE), "try-error")
 stopifnot(rejects(coverage_reference(0, 0, 100)),
           rejects(coverage_reference(Inf, 2, 100)),

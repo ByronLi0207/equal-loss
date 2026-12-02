@@ -54,6 +54,9 @@ influence <- vapply(seq_along(probability), function(j) {
 }, numeric(1))
 expected_se <- sqrt(sum(probability * influence^2) / n)
 stopifnot(abs(refit_sandwich_se(matrix(counts), design) - expected_se) < 1e-9)
+within_batch <- refit_sandwich_se(cbind(counts, single_atom, counts), design)
+stopifnot(all(abs(within_batch[c(1L, 3L)] - expected_se) < 1e-9), is.na(within_batch[2L]),
+          all(is.na(refit_sandwich_se(cbind(single_atom, single_atom), design, 0.8))))
 
 # Unequal folds contribute different training weights to the original estimator.
 fit_at_counts <- refit_fit(matrix(counts), design, "u")
@@ -79,3 +82,25 @@ pair <- refit_interval_pair(first, second)
 stopifnot(pair$both == 2L, pair$first_only == 1L, pair$second_only == 1L, pair$neither == 1L,
           pair$discordant == 2L, pair$coverage_diff == 0,
           abs(pair$paired_mcse - stats::sd(first - second) / sqrt(length(first))) < 1e-14)
+
+pair <- refit_interval_pair(c(TRUE, FALSE, NA, FALSE), c(FALSE, FALSE, TRUE, NA))
+stopifnot(pair$available_replicates == 2L, pair$unavailable_replicates == 2L,
+          pair$unavailable_rate == 0.5, pair$first_only == 1L, pair$neither == 1L,
+          pair$coverage_diff == 0.5, abs(pair$paired_mcse - 0.5) < 1e-14)
+no_pair <- refit_interval_pair(c(TRUE, NA), c(NA, FALSE))
+stopifnot(no_pair$available_replicates == 0L, no_pair$unavailable_rate == 1,
+          is.na(no_pair$coverage_diff), is.na(no_pair$paired_mcse))
+
+# The reviewer fixture misses an arm in three empirical laws, all sandwich-only failures.
+sparse_trial <- refit_bootstrap_scenario("weak", 100L, 80L, 1L, 100L, 2L)
+summary <- sparse_trial$summary
+pairs <- sparse_trial$pairs
+sandwich <- summary$method == "sandwich"
+sandwich_pair <- pairs$first == "sandwich" | pairs$second == "sandwich"
+stopifnot(identical(as.numeric(summary$available_replicates), ifelse(sandwich, 97, 100)),
+          identical(as.numeric(summary$unavailable_replicates), ifelse(sandwich, 3, 0)),
+          identical(as.numeric(pairs$available_replicates), ifelse(sandwich_pair, 97, 100)),
+          identical(as.numeric(pairs$unavailable_replicates), ifelse(sandwich_pair, 3, 0)),
+          all(summary$cover_count / summary$available_replicates == summary$coverage),
+          all(pairs$both + pairs$first_only + pairs$second_only + pairs$neither == pairs$available_replicates),
+          all(pairs$first_only + pairs$second_only == pairs$discordant))

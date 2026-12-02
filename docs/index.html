@@ -42,13 +42,18 @@
           <label>Error-product rate <select id="rate" aria-describedby="rate-note"><option value="fixed">Fixed errors</option><option value="faster">Faster (n⁻³ᐟ⁴)</option><option value="critical">Critical (n⁻¹ᐟ²)</option><option value="slower">Slower (n⁻¹ᐟ⁴)</option></select></label>
         </div>
       </div>
-      <div class="controls plot-comparison" role="group" aria-label="Coverage figure comparison">
-        <label><span class="visually-hidden">Coverage measure</span><select id="metric"><option value="coverage">Simulated Wald coverage</option><option value="normal_coverage">Normal-reference coverage</option><option value="centered_coverage">Oracle-recentered coverage</option></select></label>
-        <label>for cancelling errors versus <select id="comparison"><option value="reinforcing">reinforcing errors</option><option value="partial">partial cancellation</option></select></label>
+      <div class="plot-heading">
+        <p class="chart-measure" id="coverage-subtitle" hidden></p>
+        <details id="plot-options">
+          <summary>Change curves</summary>
+          <div class="controls scenario-controls">
+            <label>Comparison errors <select id="comparison"><option value="reinforcing">Reinforcing</option><option value="partial">Partly cancelling</option></select></label>
+            <label>Coverage measure <select id="metric"><option value="coverage">Wald coverage</option><option value="normal_coverage">Normal reference</option><option value="centered_coverage">Oracle recentering</option></select></label>
+          </div>
+        </details>
       </div>
       <p class="error" id="fixed-error" role="alert" hidden></p>
       <div id="fixed-results" hidden>
-        <p class="chart-measure" id="coverage-subtitle"></p>
         <svg id="coverage-plot" class="coverage-plot" viewBox="0 0 920 340" role="img" aria-labelledby="plot-title" aria-describedby="plot-desc">
           <title id="plot-title">AIPW interval coverage by sample size</title>
           <desc id="plot-desc"></desc>
@@ -108,7 +113,7 @@
         <figcaption>Figure 2. Exact contributions to the signed bias in outcome units at the settings selected in Figure 1. <a id="download-strata" download="fixed_strata.csv">Stratum bias CSV</a></figcaption>
       </figure>
       <h3 id="precision">Bias, dispersion and interval coverage</h3>
-      <p id="precision-description">At 4,000 observations with better overlap and fixed errors, both models have population outcome MSE <span id="hero-mse">1.1225</span> and propensity Brier score <span id="hero-brier">0.1642</span>. Standardized bias expresses the exact bias in standard errors under the fixed score distribution. The empirical standard deviation and mean estimated standard error compare the sampling dispersion with the spread used in the intervals.</p>
+      <p id="precision-description">Standardized bias expresses the exact bias in standard errors under the fixed score distribution. The empirical standard deviation and mean estimated standard error compare the sampling dispersion with the spread used in the intervals.</p>
       <div class="table-scroll" id="precision-results" hidden>
         <table class="results-table precision-table" aria-describedby="precision-description">
           <caption id="precision-context"></caption>

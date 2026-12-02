@@ -72,11 +72,9 @@ const refitRows = [...source.refit, ...source.refitPerturbed, ...source.refitSen
 let groupPropensityRows = 0;
 for (const row of refitRows) {
   equal(row.tie_count / row.reps_total, row.tie_rate);
-  const paired = lab.pairedFromCounts({ baseline_only: row.u_only_covered,
-    comparison_only: row.v_only_covered, replicates: row.reps_subset });
+  const paired = lab.refitComparison(row);
   equal(paired.difference, row.coverage_diff);
   equal(paired.mcse, row.paired_mcse);
-  assert.equal(row.u_only_covered + row.v_only_covered + row.both_covered + row.neither_covered, row.reps_subset);
   for (const name of ['u', 'v', 'correct']) {
     const interval = lab.coverageFromCounts(row[`cover_count_${name}`], row.reps_subset);
     equal(interval.coverage, row[`coverage_${name}`]);

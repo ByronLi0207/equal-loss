@@ -353,15 +353,19 @@ refit_draws <- function(design, fold_one, fold_two, holdout, validation_n) {
   draws
 }
 
-refit_replications <- function(design, n, reps, validation_n = 2000L) {
+refit_count_draws <- function(design, n, reps, validation_n) {
   refit_validate_simulation(n, reps, validation_n)
   if (length(validation_n) != 1L) stop("Provide one validation sample size.")
   p <- design$atoms$probability
   n_one <- n %/% 2
-  fold_one <- stats::rmultinom(reps, n_one, p)
-  fold_two <- stats::rmultinom(reps, n - n_one, p)
-  holdout <- stats::rmultinom(reps, validation_n, p)
-  refit_draws(design, fold_one, fold_two, holdout, validation_n)
+  list(fold_one = stats::rmultinom(reps, n_one, p),
+       fold_two = stats::rmultinom(reps, n - n_one, p),
+       holdout = stats::rmultinom(reps, validation_n, p))
+}
+
+refit_replications <- function(design, n, reps, validation_n = 2000L) {
+  counts <- refit_count_draws(design, n, reps, validation_n)
+  refit_draws(design, counts$fold_one, counts$fold_two, counts$holdout, validation_n)
 }
 
 refit_wilson_interval <- function(hits, count) {

@@ -96,6 +96,18 @@
     return pairedFromCounts({ baseline_only: centered_baseline_only, comparison_only: centered_comparison_only, replicates });
   }
 
+  function refitComparison(row) {
+    const { u_only_covered: uOnly, v_only_covered: vOnly, both_covered: both,
+      neither_covered: neither, reps_subset: replicates } = row;
+    const result = pairedFromCounts({ baseline_only: uOnly, comparison_only: vOnly, replicates });
+    if (![both, neither].every(count => Number.isSafeInteger(count) && count >= 0)
+      || uOnly + vOnly + both + neither !== replicates
+      || uOnly + both !== row.cover_count_u || vOnly + both !== row.cover_count_v) {
+      throw new Error('Inconsistent refit coverage counts.');
+    }
+    return result;
+  }
+
   function coverageFromCounts(covered, replicates) {
     if (![covered, replicates].every(Number.isSafeInteger) || covered < 0 || covered > replicates) {
       throw new Error('Invalid coverage counts.');
@@ -111,7 +123,7 @@
     return { coverage, lower, upper };
   }
 
-  const lab = { summarize, plotPoints, pairedFromCounts, coverageComparison, coverageFromCounts };
+  const lab = { summarize, plotPoints, pairedFromCounts, coverageComparison, refitComparison, coverageFromCounts };
   if (typeof module === 'object' && module.exports) {
     module.exports = lab;
   } else {
