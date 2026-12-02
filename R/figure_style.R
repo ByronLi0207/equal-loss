@@ -58,7 +58,6 @@ with_figure <- function(path, height, title, subtitle, note, source, draw,
   graphics::par(family = typefaces$sans, mar = rep(0, 4), xaxs = "i", yaxs = "i", bg = "white")
   graphics::plot.new()
   graphics::plot.window(xlim = c(0, 1), ylim = c(0, 1))
-  graphics::segments(0.07, 0.957, 0.93, 0.957, col = figure_ink, lwd = 0.8)
   title_step <- 61 * title_size / 2.24
   for (i in seq_along(title)) {
     figure_text(0.07, 0.927 - (i - 1) * title_step / height, title[i], title_size, font = 2, adj = c(0, 1))
@@ -73,5 +72,4 @@ with_figure <- function(path, height, title, subtitle, note, source, draw,
   figure_text(0.07, 0.027 + 94 * footer_scale / height, note, footer_size, figure_note, adj = c(0, 1))
   figure_text(0.07, 0.027 + 66 * footer_scale / height, paste("Source:", source), footer_size, figure_dek, adj = c(0, 1))
   figure_text(0.07, 0.027 + 32 * footer_scale / height, figure_credit, 0.88 * footer_scale, font = 2, adj = c(0, 1))
-  graphics::segments(0.07, 0.027, 0.93, 0.027, col = figure_ink, lwd = 0.8)
 }
