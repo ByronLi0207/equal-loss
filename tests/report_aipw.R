@@ -1,0 +1,82 @@
+test_report_aipw <- function() {
+  input <- tempfile("report input ", tmpdir = ".work", fileext = ".csv")
+  output <- tempfile("report output ", tmpdir = ".work", fileext = ".md")
+  stdout <- tempfile(tmpdir = ".work")
+  stderr <- tempfile(tmpdir = ".work")
+  on.exit(unlink(c(input, output, stdout, stderr)))
+  run <- function(args) {
+    status <- system2(file.path(R.home("bin"), "Rscript"),
+                      c("--vanilla", shQuote(c("scripts/compare-aipw.R", args))),
+                      stdout = stdout, stderr = stderr)
+    list(status = status, stdout = readLines(stdout), stderr = readLines(stderr))
+  }
+
+  rows <- c(" Customer ID , Y , A , Q , M0_A , M1_A , M0_B , M1_B ",
+            '0001,"1,258",0,.5,1257,1260,1258,1260', "",
+            "0002,1259,0,.5,1260,1262,1259,1262",
+            "0003,1265,1,.5,1260,1264,1260,1266",
+            "0004,1265,1,.5,1262,1267,1262,1266")
+  writeLines(enc2utf8(c(paste0("\ufeff", rows[1L]), rows[-1L])), input, useBytes = TRUE)
+  original <- readBin(input, "raw", n = file.size(input))
+  args <- c("--report", input, "--output", output, "--unit", "CAD per customer",
+            "--train", "2026-09", "--holdout", "2026-10",
+            "--model-a", "~ `prior orders`", "--model-b", "~ `prior orders` + sessions")
+  help <- run(c("--report", "--help"))
+  stopifnot(help$status == 0L, any(grepl("--unit", help$stdout, fixed = TRUE)))
+  result <- run(args)
+  stopifnot("report gives the paired conclusion before its path" =
+              result$status == 0L && length(result$stderr) == 0L &&
+              length(result$stdout) == 2L && startsWith(result$stdout[1L], "A minus B is 0.25") &&
+              grepl("The interval includes zero.", result$stdout[1L], fixed = TRUE) &&
+              startsWith(result$stdout[2L], "Wrote ") && endsWith(result$stdout[2L], paste0(basename(output), ".")))
+  saved <- readLines(output, encoding = "UTF-8")
+  stopifnot("report identifies the periods, arms, units, formulas and source predictions" =
+              sum(grepl(basename(input), saved, fixed = TRUE)) == 1L &&
+              sum(grepl("CAD per customer", saved, fixed = TRUE)) == 1L &&
+              all(c("- Training month: 2026-09", "- Holdout month: 2026-10",
+                    "- Holdout rows: 4 (2 control, 2 treated)",
+                    "- Model A formula: `` ~ `prior orders` ``",
+                    "- Model B formula: `` ~ `prior orders` + sessions ``") %in% saved),
+            identical(readBin(input, "raw", n = file.size(input)), original))
+  table <- saved[startsWith(saved, "|")]
+  stopifnot(length(table) == 5L,
+            table[1L] == "| Model | Estimated effect | Nominal 95% Wald interval | Mean squared prediction error |")
+  cells <- lapply(strsplit(substring(table[-(1:2)], 2L), "|", fixed = TRUE), trimws)
+  stopifnot(identical(vapply(cells, `[`, character(1), 1L), c("A", "B", "A minus B")),
+            identical(vapply(cells, `[`, character(1), 4L), c("1.75", "0.5", "N/A")))
+  # At q = .5 the observed residual is added twice in treatment and
+  # subtracted twice in control. The scores are (1, 4, 6, 1) and (2, 3, 4, 2).
+  # Their sample variances are 6 and 11/12. The paired mean is 1/4 with SE 3/4.
+  effects <- c(3, 2.75, .25)
+  margins <- 1.959963984540054 * c(sqrt(1.5), sqrt(11/48), .75)
+  for (i in seq_along(cells)) {
+    endpoints <- as.numeric(strsplit(gsub("[\\[\\]]", "", cells[[i]][3L], perl = TRUE), ",")[[1L]])
+    stopifnot(as.numeric(cells[[i]][2L]) == effects[i],
+              max(abs(endpoints - (effects[i] + c(-1, 1) * margins[i]))) < 1e-5)
+  }
+
+  reject <- function(command, fix) {
+    error <- run(command)
+    stopifnot(error$status == 1L, length(error$stdout) == 0L,
+              length(error$stderr) == 1L, grepl(basename(input), error$stderr, fixed = TRUE),
+              grepl(fix, error$stderr, fixed = TRUE), identical(readLines(output), saved))
+  }
+  reject(args[-(match("--unit", args) + 0:1)], "supply --unit")
+  later_train <- args
+  later_train[match("--train", args) + 1L] <- "2026-11"
+  reject(later_train, "training before holdout")
+  same_path <- args
+  same_path[match("--output", args) + 1L] <- input
+  reject(same_path, "different from the input")
+  stopifnot(identical(readBin(input, "raw", n = file.size(input)), original))
+  writeLines(sub("0002,1259", '0002,"1,25"', rows, fixed = TRUE), input)
+  reject(args, "line 4, column 'y': expected a finite number. Use a decimal point")
+
+  writeLines(sub("0002,1259,0,.5", "0002,1259,0,.999", rows, fixed = TRUE), input)
+  warning <- run(args)
+  stopifnot("report warns on concentrated weights and still writes the table" =
+              warning$status == 0L && any(grepl("concentrated weights in control", warning$stderr, fixed = TRUE)) &&
+              !identical(readLines(output), saved))
+}
+
+test_report_aipw()

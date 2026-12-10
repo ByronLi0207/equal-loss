@@ -310,8 +310,9 @@ if (identical(head(args, 1L), "--prepare")) {
 }
 usage <- "Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>"
 diagnostics_usage <- "       Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>"
+report_usage <- "       Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv> [options]"
 if (identical(args, "--help")) {
-  cat(usage, diagnostics_usage, "",
+  cat(usage, diagnostics_usage, report_usage, "",
       "Compare two outcome models using predictions on the same held-out observations.",
       "The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.",
       'Use a period as the decimal mark. A quoted "1,240" is read as 1240.',
@@ -319,6 +320,7 @@ if (identical(args, "--help")) {
       "Use --details for CSV output with standard errors and the fitted probability range.",
       "Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.",
       "Add --details for one CSV row with the paired result and both groups' weight diagnostics.",
+      "Use --report --help for a three-row Markdown report with the experiment settings.",
       sprintf("Warn on stderr in any mode if one row carries more than %.0f%% of its group's weight",
               100 * weight_share_limit),
       sprintf("or if a group's weight effective sample size is below %.0f%% of its row count.",
@@ -326,27 +328,48 @@ if (identical(args, "--help")) {
       sep = "\n")
   quit(save = "no", status = 0L)
 }
-diagnostics <- identical(head(args, 1L), "--diagnostics") ||
-  identical(head(args, 2L), c("--details", "--diagnostics"))
-if (diagnostics) args <- args[-match("--diagnostics", args)]
-details <- length(args) > 0L && args[1L] == "--details"
-if (details) args <- args[-1L]
-if (length(args) != 1L || (diagnostics && args[1L] %in% c("--details", "--diagnostics"))) {
-  cat(if (diagnostics) c(usage, diagnostics_usage) else usage, sep = "\n", file = stderr())
-  quit(save = "no", status = 2L)
+report <- identical(head(args, 1L), "--report")
+diagnostics <- details <- FALSE
+if (report) {
+  source(file.path(script_root(), "scripts", "report-aipw.R"))
+  args <- args[-1L]
+  if (identical(args, "--help")) {
+    report_help()
+    quit(save = "no", status = 0L)
+  }
+  if (!length(args) || startsWith(args[1L], "--")) {
+    cat("Supply a predictions CSV. See --report --help.\n", file = stderr())
+    quit(save = "no", status = 2L)
+  }
+} else {
+  diagnostics <- identical(head(args, 1L), "--diagnostics") ||
+    identical(head(args, 2L), c("--details", "--diagnostics"))
+  if (diagnostics) args <- args[-match("--diagnostics", args)]
+  details <- length(args) > 0L && args[1L] == "--details"
+  if (details) args <- args[-1L]
+  if (length(args) != 1L || (diagnostics && args[1L] %in% c("--details", "--diagnostics"))) {
+    cat(if (diagnostics) c(usage, diagnostics_usage) else usage, sep = "\n", file = stderr())
+    quit(save = "no", status = 2L)
+  }
 }
 tryCatch({
+  report_options <- if (report) parse_report_options(args[-1L])
   source(file.path(script_root(), "R", "fixed.R"))
   data <- read_predictions(args[1L])
-  if (diagnostics) {
-    paired <- paired_statistics(data)
-  } else {
+  if (diagnostics || report) paired <- paired_statistics(data)
+  if (!diagnostics) {
     comparisons <- vapply(c("a", "b"), function(candidate) {
       comparison_statistics(data, candidate)
     }, numeric(8L))
   }
   arms <- list(control = arm_statistics(data, 0), treated = arm_statistics(data, 1))
   warn_weight_concentration(arms, args[1L])
+  if (report) {
+    write_model_report(args[1L], report_options, comparisons, paired, arms)
+    print_diagnostics(paired, arms, FALSE)
+    cat("Wrote ", report_options$output, ".\n", sep = "")
+    quit(save = "no", status = 0L)
+  }
   if (diagnostics) {
     print_diagnostics(paired, arms, details)
     quit(save = "no", status = 0L)

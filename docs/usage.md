@@ -53,6 +53,54 @@ Rscript --vanilla scripts/compare-aipw.R --diagnostics crm-aipw.csv
 A minus B is -0.671576 (SE 3.39443, nominal 95% Wald interval [-7.32454, 5.98139]). The interval includes zero.
 ```
 
+## Write a monthly Markdown report
+
+The [synthetic retail example](../examples/crm-margin.csv) has 72 customers, split between September and October. Offer probabilities are 0.40 for email, 0.60 for app push and 0.50 for SMS. The outcome is the 30-day net margin after coupon cost, in CAD per customer.
+
+```sh
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-margin.csv \
+  --output crm-margin-predictions.csv --id customer_id --date assignment_date \
+  --treatment offer_assigned --probability offer_probability \
+  --outcome net_margin_30d_cad --train 2026-09 --holdout 2026-10 \
+  --categorical acquisition_channel \
+  --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
+  --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
+
+Rscript --vanilla scripts/compare-aipw.R --report crm-margin-predictions.csv \
+  --output crm-margin-report.md --unit 'CAD per customer' --train 2026-09 --holdout 2026-10 \
+  --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
+  --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
+```
+
+Pass the same months and formulas used to prepare the predictions, and the unit of the observed outcome. The report gets the group counts from the prediction rows. Use the original `customer_id` in `crm-margin-predictions.csv` to look up a customer.
+
+```text
+Prepared predictions for 36 held-out rows using 36 training rows.
+Wrote crm-margin-predictions.csv.
+A minus B is 3.15226 (SE 2.99125, nominal 95% Wald interval [-2.71049, 9.01501]). The interval includes zero.
+Wrote crm-margin-report.md.
+```
+
+The report contains the following Markdown.
+
+```markdown
+# Held-out model comparison
+
+- Prediction file: `crm-margin-predictions.csv`
+- Outcome unit: `CAD per customer`. Mean squared prediction error uses squared outcome units.
+- Training month: 2026-09
+- Holdout month: 2026-10
+- Holdout rows: 36 (20 control, 16 treated)
+- Model A formula: `~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel`
+- Model B formula: `~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions`
+
+| Model | Estimated effect | Nominal 95% Wald interval | Mean squared prediction error |
+| --- | ---: | ---: | ---: |
+| A | 11.3294 | [-0.853665, 23.5126] | 136.979 |
+| B | 8.17718 | [0.295829, 16.0585] | 107.372 |
+| A minus B | 3.15226 | [-2.71049, 9.01501] | N/A |
+```
+
 ## Export the comparison as CSV
 
 Use `--details` for CSV with more digits, score-based standard errors and the fitted probability range.
@@ -104,6 +152,7 @@ Run `Rscript --vanilla scripts/compare-aipw.R --help` for usage. It exits with s
 ```text
 Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>
        Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>
+       Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv> [options]
 
 Compare two outcome models using predictions on the same held-out observations.
 The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.
@@ -112,6 +161,7 @@ If a comma is the decimal mark in your source, export 1.240 instead of "1,240".
 Use --details for CSV output with standard errors and the fitted probability range.
 Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.
 Add --details for one CSV row with the paired result and both groups' weight diagnostics.
+Use --report --help for a three-row Markdown report with the experiment settings.
 Warn on stderr in any mode if one row carries more than 50% of its group's weight
 or if a group's weight effective sample size is below 60% of its row count.
 ```
