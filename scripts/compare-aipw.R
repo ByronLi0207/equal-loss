@@ -8,7 +8,7 @@ read_csv_lines <- function(path) {
   }
   bytes <- tryCatch(readBin(path, "raw", n = file.size(path)),
                     error = unreadable, warning = unreadable)
-  nul <- match(as.raw(0), bytes)
+  nul <- grepRaw(as.raw(0), bytes, fixed = TRUE)[1L]
   if (!is.na(nul)) {
     breaks <- which(bytes[seq_len(nul - 1L)] == as.raw(10))
     csv_error(length(breaks) + 1L, paste(nul - max(c(0L, breaks)), "(byte)"),
@@ -19,37 +19,68 @@ read_csv_lines <- function(path) {
   lines <- sub("\r$", "", lines, useBytes = TRUE)
   Encoding(lines) <- "UTF-8"
   bad <- which(!validUTF8(lines))[1L]
-  if (!is.na(bad)) csv_error(bad, 1L, "expected a UTF-8 record")
+  if (!is.na(bad)) {
+    fields <- csv_fields(lines[bad], bad, use_bytes = TRUE)[[1L]]
+    column <- which(!validUTF8(fields))[1L]
+    csv_error(bad, column, "invalid UTF-8. Save the CSV as UTF-8")
+  }
   lines
 }
 
-csv_fields <- function(lines, line_numbers) {
-  # The appended delimiter makes every match consume a byte, even a final empty field.
+csv_fields <- function(lines, line_numbers, use_bytes = FALSE) {
+  # Keep final empty fields and let the quote-aware pattern consume a delimiter.
   records <- paste0(lines, ",")
+  has_quotes <- grepl('"', lines, fixed = TRUE, useBytes = use_bytes)
+  fields <- vector("list", length(lines))
+  fields[!has_quotes] <- strsplit(records[!has_quotes], ",", fixed = TRUE, useBytes = use_bytes)
+  if (!any(has_quotes)) return(fields)
+
+  records <- records[has_quotes]
+  line_numbers <- line_numbers[has_quotes]
+  index_type <- if (use_bytes) "bytes" else "chars"
   pattern <- '\\G(?:[ \t]*"(?:[^"]++|"")*+"[ \t]*|[^",]*),'
-  matches <- gregexpr(pattern, records, perl = TRUE)
+  matches <- gregexpr(pattern, records, perl = TRUE, useBytes = use_bytes)
   consumed <- vapply(matches, function(match) sum(pmax(0L, attr(match, "match.length"))), integer(1))
-  bad <- which(consumed != nchar(records))[1L]
+  bad <- which(consumed != nchar(records, type = index_type))[1L]
   if (!is.na(bad)) {
-    csv_error(line_numbers[bad], sum(matches[[bad]] > 0L) + 1L, "malformed CSV field")
+    csv_error(line_numbers[bad], sum(matches[[bad]] > 0L) + 1L,
+              "malformed CSV field. Use double quotes around values with commas and double any internal quotes")
   }
-  regmatches(records, matches)
+  fields[has_quotes] <- lapply(regmatches(records, matches), function(record) {
+    substr(record, 1L, nchar(record, type = index_type) - 1L)
+  })
+  fields
 }
 
 field_values <- function(fields) {
-  values <- trimws(sub(",$", "", fields))
+  values <- trimws(fields)
   quoted <- startsWith(values, '"')
-  values[quoted] <- gsub('""', '"', substring(values[quoted], 2L, nchar(values[quoted]) - 1L),
-                         fixed = TRUE)
-  trimws(values)
+  values[quoted] <- trimws(gsub('""', '"',
+                               substring(values[quoted], 2L, nchar(values[quoted]) - 1L),
+                               fixed = TRUE))
+  values
 }
 
 numeric_column <- function(fields, name, line_numbers) {
   values <- field_values(fields)
+  column <- paste0("'", name, "'")
   pattern <- "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
   numbers <- suppressWarnings(as.numeric(gsub(",", "", values, fixed = TRUE)))
   bad <- which(!grepl(pattern, values, perl = TRUE) | !is.finite(numbers))[1L]
-  if (!is.na(bad)) csv_error(line_numbers[bad], paste0("'", name, "'"), "expected a finite number")
+  if (!is.na(bad)) {
+    if (toupper(values[bad]) %in% c("", "NA", "N/A", "#N/A", "NULL")) {
+      replacement <- switch(name, y = "the observed outcome", a = "the recorded treatment (0 or 1)",
+                            q = "a fitted probability strictly between 0 and 1", "the fitted outcome")
+      csv_error(line_numbers[bad], column, paste("missing value. Supply", replacement))
+    }
+    csv_error(line_numbers[bad], column,
+              "expected a finite number. Use a decimal point and quote numbers with thousands separators")
+  }
+  zero <- which(numbers == 0)
+  bad <- zero[which(grepl("^[^eE]*[1-9]", values[zero]))[1L]]
+  if (!is.na(bad)) {
+    csv_error(line_numbers[bad], column, "value is outside the finite numeric range. Check the exponent")
+  }
   if (name == "a") {
     bad <- which(!numbers %in% 0:1)[1L]
     if (!is.na(bad)) csv_error(line_numbers[bad], "'a'", "expected 0 or 1")
@@ -86,9 +117,11 @@ read_predictions <- function(path) {
     csv_error(tail(line_numbers, 1L) + 1L, 1L, "expected at least two data rows")
   }
   data <- matrix(unlist(fields[-1L], use.names = FALSE), ncol = length(header), byrow = TRUE)
-  setNames(lapply(required, function(name) {
+  predictions <- setNames(lapply(required, function(name) {
     numeric_column(data[, match(name, header)], name, line_numbers[-1L])
   }), required)
+  attr(predictions, "line_numbers") <- line_numbers[-1L]
+  predictions
 }
 
 comparison_row <- function(data, candidate) {
@@ -97,15 +130,43 @@ comparison_row <- function(data, candidate) {
   q <- data$q
   m0 <- data[[paste0("m0_", candidate)]]
   m1 <- data[[paste0("m1_", candidate)]]
-  scores <- aipw_score(y, a, q, m0, m1)
+  scores <- tryCatch(aipw_score(y, a, q, m0, m1), aipw_score_range_error = function(error) {
+    line <- attr(data, "line_numbers")[error$row]
+    stop(sprintf(paste("line %d, columns 'y', 'q', 'm0_%s', 'm1_%s': AIPW score exceeds",
+                       "the finite numeric range. Check the propensity and outcome scale."),
+                 line, candidate, candidate), call. = FALSE)
+  })
   n <- length(y)
-  mse <- mean((y - ifelse(a == 1, m1, m0))^2)
+  residuals <- y - ifelse(a == 1, m1, m0)
+  mse <- mean(residuals^2)
+  if (!is.finite(mse) || mse < .Machine$double.xmin) {
+    scale <- max(abs(residuals))
+    if (is.finite(scale) && scale > 0) {
+      # Average squared residuals on a safe scale before converting back.
+      mse <- (mean((residuals / scale)^2) * scale) * scale
+    }
+  }
   ate <- mean(scores)
-  se <- stats::sd(scores) / sqrt(n)
+  spread <- stats::sd(scores)
+  score_scale <- 1
+  if (!is.finite(spread) || spread < sqrt(.Machine$double.xmin)) {
+    magnitude <- max(abs(scores))
+    if (magnitude > 0) {
+      # Power-of-two scaling preserves differences between nearby scores.
+      score_scale <- 2^min(floor(log2(magnitude)), .Machine$double.max.exp - 1L)
+      scaled <- scores / score_scale
+      spread <- stats::sd(scaled - scaled[1L])
+    }
+  }
+  se <- (spread / sqrt(n)) * score_scale
   margin <- stats::qnorm(.975) * se
-  statistics <- c(n, mse, ate, se, ate - margin, ate + margin, range(q))
-  if (any(!is.finite(statistics))) {
-    stop(sprintf("candidate %s has summary values outside the finite numeric range", candidate),
+  statistics <- c(n = n, mse = mse, ate = ate, se = se, ci_lower = ate - margin,
+                  ci_upper = ate + margin, q_min = min(q), q_max = max(q))
+  bad <- which(!is.finite(statistics))[1L]
+  if (!is.na(bad)) {
+    stop(sprintf(paste("candidate %s: %s exceeds the finite numeric range.",
+                       "Rescale the outcomes and predictions to smaller units."),
+                 candidate, names(statistics)[bad]),
          call. = FALSE)
   }
   paste(c(candidate, sprintf("%.15g", statistics)), collapse = ",")
@@ -113,7 +174,7 @@ comparison_row <- function(data, candidate) {
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1L) {
-  cat("Usage: Rscript --vanilla compare-aipw.R <predictions.csv>\n", file = stderr())
+  cat("Usage: Rscript --vanilla scripts/compare-aipw.R <predictions.csv>\n", file = stderr())
   quit(save = "no", status = 2L)
 }
 tryCatch({

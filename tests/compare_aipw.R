@@ -23,12 +23,12 @@ test_compare_aipw <- function() {
     list(status = status, stdout = readLines(stdout), stderr = readLines(stderr))
   }
 
-  csv <- c(" note , M1_b , Y , Q , A , M0_A , m1_a , m0_B ",
-           '"North, zone","1,485.5","1,300.25",.25,0,"1,250.25","1,460.5","1,350.25"',
+  csv <- c(" note , M1_b , Y , Q , A , M0_A , m1_a , m0_B , export_status ",
+           '"North, zone","1,485.5","1,300.25",.25,0,"1,250.25","1,460.5","1,350.25",ok',
            "", "  ",
-           '"Closed ""ok""","1,695.5","1,575.5",0.40,1,"1,340.5","1,455.5","1,340.5"',
-           "West,1520,1350,6e-1,0,1425,1550,1275",
-           "East,1900,1800,.8,1,1510,1700,1500")
+           '"Closed ""ok""","1,695.5","1,575.5",0.40,1,"1,340.5","1,455.5","1,340.5",ok',
+           "West,1520,1350,6e-1,0,1425,1550,1275,",
+           "East,1900,1800,.8,1,1510,1700,1500,ok")
   bytes <- charToRaw(paste0(paste(csv, collapse = "\r\n"), "\r\n"))
   writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), bytes), input)
   result <- run()
@@ -69,6 +69,36 @@ test_compare_aipw <- function() {
     stopifnot(isTRUE(all.equal(actual, expected, tolerance = 1e-10)))
   }
 
+  # Two controls with zero predictions give zero loss, effect and uncertainty.
+  run_boundary <- function(data_rows) {
+    writeLines(c("y,a,q,m0_a,m1_a,m0_b,m1_b", data_rows), input)
+    result <- run()
+    stopifnot(result$status == 0L, length(result$stderr) == 0L)
+    read.csv(text = paste(result$stdout, collapse = "\n"))
+  }
+  zero <- run_boundary(rep("0,0,.5,0,0,0,0", 2L))
+  stopifnot(all(zero$n == 2L), all(zero[c("mse", "ate", "se", "ci_lower", "ci_upper")] == 0))
+
+  # The two scores are +/- scale, so the standard error of their mean is scale.
+  for (scale in c(1e200, 1e-200)) {
+    spread <- run_boundary(c(sprintf("0,0,.5,0,%g,0,%g", scale, -scale),
+                             sprintf("0,0,.5,0,%g,0,%g", -scale, scale)))
+    stopifnot(all(spread$mse == 0), all(spread$ate == 0),
+              all(abs(spread$se / scale - 1) < 1e-13),
+              all(abs(spread$ci_upper / scale - 1.959963984540054) < 1e-13),
+              all(abs(spread$ci_lower / scale + 1.959963984540054) < 1e-13))
+  }
+
+  # The largest squared residual overflows, but its mean after averaging does not.
+  large_loss <- run_boundary(c("1.5e154,0,.5,0,0,0,0", "0,0,.5,0,0,0,0"))
+  stopifnot(all(abs(large_loss$mse / 1.125e308 - 1) < 1e-13),
+            all(abs(large_loss$se / 1.5e154 - 1) < 1e-13))
+
+  # Average the residual squares before rounding to a subnormal number.
+  tiny_loss <- run_boundary(c(rep("1.5e-162,0,.5,0,0,0,0", 3L),
+                              "2e-162,0,.5,0,0,0,0"))
+  stopifnot(all(tiny_loss$mse == 2^-1074))
+
   expect_error <- function(result, line, column, reason) {
     location <- paste0("^.*line ", line, ", column (", column, ")")
     stopifnot(result$status == 1L, length(result$stdout) == 0L,
@@ -91,14 +121,35 @@ test_compare_aipw <- function() {
   bad_row("1e999,1,.5,1,2,1,2", "['\"]?y|1", "expected a finite number")
   bad_row("1,2,.5,1,2,1,2", "['\"]?a|2", "expected 0 or 1")
   bad_row("1,1,1,1,2,1,2", "['\"]?q|3", "expected a probability strictly between 0 and 1")
-  bad_row('1,1,".5"0,1,2,1,2', "['\"]?q|3", "malformed CSV field")
+  bad_row("1,1,,1,2,1,2", "'q'", "missing value. Supply a fitted probability")
+  bad_row("1,1,.5,1,2,NA,2", "'m0_b'", "missing value. Supply the fitted outcome")
+  bad_row("1,1e-1000,.5,1,2,1,2", "'a'", "outside the finite numeric range")
+  bad_row('1,1,".5"0,1,2,1,2', "['\"]?q|3", "Use double quotes around values with commas")
   bytes <- charToRaw(paste0(header, "\r\n", valid_row, "\r\n", "1,0,.6,"))
   writeBin(c(bytes, as.raw(0), charToRaw("1,2,1,2\r\n")), input)
   expect_error(run(), 3L, "8", "NUL byte")
 
+  bytes <- charToRaw(paste0(header, ",note,region\r\n", valid_row, ",,\r\n\r\n",
+                            valid_row, ',"Montr\u00e9al, QC","'))
+  writeBin(c(bytes, as.raw(0xff), charToRaw('"\r\n')), input)
+  expect_error(run(), 4L, "9", "Save the CSV as UTF-8")
+
+  writeLines(c(header, valid_row, "", "1,1,1e-310,0,0,0,0"), input)
+  result <- run()
+  stopifnot(result$status == 1L, length(result$stdout) == 0L,
+            grepl("line 4, columns 'y', 'q', 'm0_a', 'm1_a'", result$stderr, fixed = TRUE),
+            grepl("Check the propensity and outcome scale", result$stderr, fixed = TRUE))
+
+  writeLines(c(header, valid_row, "1e200,0,.5,0,0,0,0"), input)
+  result <- run()
+  stopifnot(result$status == 1L, length(result$stdout) == 0L,
+            grepl("candidate a", result$stderr, fixed = TRUE),
+            grepl("mse", result$stderr, fixed = TRUE),
+            grepl("Rescale the outcomes and predictions", result$stderr, fixed = TRUE))
+
   result <- run(character())
   stopifnot(result$status == 2L, length(result$stdout) == 0L,
-            length(result$stderr) == 1L, grepl("^Usage:", result$stderr))
+            identical(result$stderr, "Usage: Rscript --vanilla scripts/compare-aipw.R <predictions.csv>"))
 }
 
 test_compare_aipw()

@@ -78,7 +78,10 @@ aipw_score <- function(y, a, q, m0, m1) {
   cancelled <- abs(score) < sqrt(.Machine$double.eps) * pmax(abs(contrast), abs(adjustment))
   repair <- which(!is.finite(score) | cancelled)
   score[repair] <- vapply(repair, function(i) aipw_score_repair(y[i], a[i], q[i], m0[i], m1[i]), numeric(1))
-  if (any(!is.finite(score))) stop("The AIPW score is outside the finite numeric range.", call. = FALSE)
+  if (any(!is.finite(score))) {
+    stop(errorCondition("The AIPW score is outside the finite numeric range.",
+                        row = which(!is.finite(score))[1L], class = "aipw_score_range_error"))
+  }
   score
 }
 

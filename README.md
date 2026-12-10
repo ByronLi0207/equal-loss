@@ -4,6 +4,15 @@ A simulation study, with the R code behind it, of one question about doubly robu
 
 They do not. What matters is how the outcome model's errors line up with the errors of the propensity model. Two fitted models with the same mean squared error can leave the AIPW estimate unbiased or clearly biased.
 
+## Get the code
+
+Install R, then clone the repository. Run the examples from the checkout root. The R scripts only use base and recommended packages included with R.
+
+```sh
+git clone https://github.com/ByronLi0207/equal-loss.git
+cd equal-loss
+```
+
 ```r
 source("R/fixed.R")
 
@@ -26,25 +35,24 @@ The practical point: choosing the outcome model by validation loss alone does no
 
 ## Using the code
 
-The repository is a set of R scripts, not a package. It needs R (base packages only) and, for the browser page and the full reproduction, Node.js.
-
-`R/fixed.R` has the AIPW score itself, which works on any data once the nuisance models are fitted:
+`R/fixed.R` computes AIPW scores from fitted nuisance models.
 
 ```r
 source("R/fixed.R")
 scores <- aipw_score(y = c(0, 2), a = c(0, 1), q = c(0.5, 0.5),
                      m0 = c(0, 0), m1 = c(1, 1))
-scores        # 1 3
-mean(scores)  # 2, the effect estimate; sd(scores) / sqrt(n) is its standard error
+scores                             # 1 3
+mean(scores)                       # 2, the effect estimate
+sd(scores) / sqrt(length(scores))  # 1, its standard error
 ```
 
 `y` is the outcome, `a` the 0/1 treatment, `q` the fitted treatment probability, and `m0`, `m1` the fitted outcomes under control and treatment.
 
-[docs/index.html](docs/index.html) is a page where the overlap, the error rates and the sign pattern can be changed. It runs from a local copy.
+Open [docs/index.html](docs/index.html) directly in a browser to change the overlap, error rates and sign pattern.
 
 ### Compare two outcome models from a CSV
 
-The file has one row per unit: the outcome `y`, the treatment `a`, the fitted treatment probability `q`, and each candidate's fitted outcomes as `m0_<name>` and `m1_<name>`.
+The file has one row per unit with `y,a,q,m0_a,m1_a,m0_b,m1_b`. The suffixes `_a` and `_b` label the two outcome models.
 
 ```sh
 Rscript --vanilla scripts/compare-aipw.R examples/campaign-spend.csv
@@ -56,17 +64,21 @@ a,8,2087.5,158.272569444444,44.08813929216,71.8614042864257,244.683734602463,0.2
 b,8,2087.5,52.4913194444444,27.0436994972009,-0.513357578793183,105.495996467682,0.2,0.8
 ```
 
-Provide out-of-sample predictions on the same observations in `y,a,q,m0_a,m1_a,m0_b,m1_b`. The candidates share `q`, which must be strictly between 0 and 1. The suffixes `_a` and `_b` identify the candidate models. The command accepts case-insensitive headers, extra columns, blank lines, a UTF-8 BOM, CRLF, and quoted thousands separators such as `"1,240"`. Use one physical line per observation and at least two observations.
+Use UTF-8 CSV with one physical line per observation and at least two observations. Provide complete numeric data and out-of-sample predictions from both models on the same observations. The candidates share `q`, which must be strictly between 0 and 1.
+
+Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM, CRLF and quoted thousands separators such as `"1,240"` are accepted.
 
 The output gives observed-arm MSE, the AIPW estimate, its score-based standard error and 95% Wald interval for independent observations, and the range of the fitted propensities. The example is synthetic customer spend in dollars.
 
 ## Reproducing the study
 
+Use make, R 4.5.2 with PNG support, and Node.js 24.16.0 as pinned in [environment.lock](environment.lock).
+
 ```sh
 make all
 ```
 
-runs the simulations, redraws the figures and runs the checks. `make test` runs the checks alone. The versions used are in `environment.lock`.
+This runs the simulations, redraws the figures and runs the checks. `make test` runs the tests without rerunning the study.
 
 ## Limits
 
