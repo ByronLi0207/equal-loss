@@ -36,21 +36,22 @@ The interval for model B includes zero.
 
 ## More commands
 
-| Task | Command | Usage |
-| --- | --- | --- |
-| Export the comparison as CSV | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` | [Comparison CSV](docs/usage.md#export-the-comparison-as-csv) |
-| Estimate the difference between the effects | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv` | [Paired difference](docs/usage.md#estimate-the-difference-between-the-models) |
-| Export the paired difference and look for large weights | `Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/campaign-spend.csv` | [Weight diagnostics](docs/usage.md#export-the-paired-difference-and-weights) |
-| See the command options | `Rscript --vanilla scripts/compare-aipw.R --help` | [Help and exit status](docs/usage.md#see-command-options) |
-| Compute bias and expected MSE in R | `Rscript --vanilla -e 'source("R/fixed.R"); m <- fixed_moments(fixed_design(n=4000L, overlap="good", rate="fixed", alignment="reinforcing")); print(round(c(bias=m$bias,expected_mse=m$mse),4))'` | [Bias, MSE and coverage](docs/usage.md#see-how-equal-prediction-error-changes-coverage) |
-| Compute scores and a standard error in R | `Rscript --vanilla -e 'source("R/fixed.R"); scores <- aipw_score(y=c(0,2), a=c(0,1), q=c(0.5,0.5), m0=c(0,0), m1=c(1,1)); print(scores); print(mean(scores)); print(sd(scores)/sqrt(length(scores)))'` | [AIPW scores](docs/usage.md#compute-scores-in-r) |
-| Rebuild the study tables and figures | `make all` | [Reproduce the study](docs/usage.md#reproduce-the-study) |
+| Task | Command |
+| --- | --- |
+| [Export comparison CSV](docs/usage.md#export-the-comparison-as-csv) | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` |
+| [Estimate the paired difference](docs/usage.md#estimate-the-difference-between-the-models) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv` |
+| [Export the difference and weights](docs/usage.md#export-the-paired-difference-and-weights) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/campaign-spend.csv` |
+| [See command options](docs/usage.md#see-command-options) | `Rscript --vanilla scripts/compare-aipw.R --help` |
+| [Compute bias and expected MSE in R](docs/usage.md#see-how-equal-prediction-error-changes-coverage) | |
+| [Compute scores and a standard error in R](docs/usage.md#compute-scores-in-r) | |
+| [Rebuild tables and figures](docs/usage.md#reproduce-the-study) | `make all` |
 
 ## Input format
 
 - Use UTF-8 CSV with one physical line per observation.
 - Include `y,a,q,m0_a,m1_a,m0_b,m1_b`. The suffixes `_a` and `_b` label the two models.
 - Use complete numeric data, with `a` equal to 0 or 1 and both groups present.
+- Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. Export `1.240` for the decimal value.
 - Supply out-of-sample predictions from both models on the same rows and a shared `q` strictly between 0 and 1.
 - Use unique column names. See the [accepted CSV formats](docs/usage.md#compare-two-outcome-models-from-a-csv).
 

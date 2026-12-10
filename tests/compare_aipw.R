@@ -122,9 +122,23 @@ test_compare_aipw <- function() {
             any(grepl("interval includes zero", paired_summary$stdout, ignore.case = TRUE)),
             identical(paired_summary$stderr, diagnostics$stderr))
 
+  # Four zero differences and four 0.25 differences give an SE of 0.125 / sqrt(7).
+  paired_header <- "y,a,q,m0_a,m1_a,m0_b,m1_b"
+  writeLines(c(paired_header, sprintf("%d,0,.5,99,99,99,99", 100:103),
+               sprintf("%d,1,1e-15,98.75,99,99,99", 120:123)), input)
+  paired_small <- run(c("--diagnostics", "--details", input))
+  stopifnot(paired_small$status == 0L, length(paired_small$stderr) == 0L)
+  paired_small_report <- read.csv(text = paste(paired_small$stdout, collapse = "\n"))
+  expected_se <- .125 / sqrt(7)
+  expected_interval <- .125 + c(-1, 1) * 1.959963984540054 * expected_se
+  stopifnot("paired interval keeps small differences between large scores" =
+              paired_small_report$delta_ate == .125 &&
+              abs(paired_small_report$delta_se - expected_se) < 1e-14 &&
+              abs(paired_small_report$delta_ci_lower - expected_interval[1L]) < 1e-14 &&
+              abs(paired_small_report$delta_ci_upper - expected_interval[2L]) < 1e-14)
+
   # Equal weights in a two-row arm sit exactly at the alert threshold.
   paired_rows <- c(rep("0,0,.5,0,5,0,0", 2L), rep("0,1,.5,-5,0,0,0", 2L))
-  paired_header <- "y,a,q,m0_a,m1_a,m0_b,m1_b"
   writeLines(c(paired_header, paired_rows), input)
   paired_summary <- run(c("--diagnostics", input))
   stopifnot(paired_summary$status == 0L, length(paired_summary$stderr) == 0L,
@@ -176,6 +190,19 @@ test_compare_aipw <- function() {
   tiny_loss <- run_boundary(c(rep("1.5e-162,0,.5,0,0,0,0", 3L),
                               "2e-162,1,.5,0,0,0,0"))
   stopifnot(all(tiny_loss$mse == 2^-1074))
+
+  writeLines(c(paired_header, "1e-170,0,.5,0,0,1e-170,1e-170",
+               "2e-170,0,.5,0,0,2e-170,2e-170", "",
+               "3e-170,1,.5,0,0,3e-170,3e-170",
+               "4e-170,1,.5,0,0,4e-170,4e-170"), input)
+  tiny_loss_error <- run(c("--details", input))
+  stopifnot("positive MSE that rounds to zero reports its CSV location and how to rescale" =
+              tiny_loss_error$status == 1L && length(tiny_loss_error$stdout) == 0L &&
+              length(tiny_loss_error$stderr) == 1L &&
+              grepl(basename(input), tiny_loss_error$stderr, fixed = TRUE) &&
+              grepl("line 6, column 'm1_a'", tiny_loss_error$stderr, fixed = TRUE) &&
+              grepl("rounds to zero", tiny_loss_error$stderr, fixed = TRUE) &&
+              grepl("Use smaller units", tiny_loss_error$stderr, fixed = TRUE))
 
   expect_error <- function(result, line, column, reason) {
     location <- paste0("^.*line ", line, ", column (", column, ")")
@@ -255,6 +282,10 @@ test_compare_aipw <- function() {
             any(grepl("y,a,q,m0_a,m1_a,m0_b,m1_b", help$stdout, fixed = TRUE)))
   stopifnot(any(grepl("--diagnostics", help$stdout, fixed = TRUE)),
             any(grepl("50%", help$stdout, fixed = TRUE)))
+  stopifnot("help explains how to export decimal-comma inputs" = all(c(
+    'Use a period as the decimal mark. A quoted "1,240" is read as 1240.',
+    'If a comma is the decimal mark in your source, export 1.240 instead of "1,240".'
+  ) %in% help$stdout))
 
   summary <- run("../../../examples/campaign-spend.csv")
   stopifnot(summary$status == 0L, length(summary$stderr) == 0L,

@@ -8,7 +8,9 @@ The file has one row per unit with `y,a,q,m0_a,m1_a,m0_b,m1_b`. The suffixes `_a
 
 Use UTF-8 CSV with one physical line per observation. Include both treated and control observations, with complete numeric data and out-of-sample predictions from both models on the same rows. The candidates share `q`, which must be strictly between 0 and 1.
 
-Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM, CRLF and quoted thousands separators such as `"1,240"` are accepted.
+Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM and CRLF are accepted.
+
+Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma is the decimal mark in your source, export `1.240` for that value.
 
 ## Export the comparison as CSV
 
@@ -64,6 +66,8 @@ Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>
 
 Compare two outcome models using predictions on the same held-out observations.
 The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.
+Use a period as the decimal mark. A quoted "1,240" is read as 1240.
+If a comma is the decimal mark in your source, export 1.240 instead of "1,240".
 Use --details for CSV output with standard errors and the fitted probability range.
 Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.
 Add --details for one CSV row with the paired result and both groups' weight diagnostics.
@@ -75,7 +79,13 @@ or if a group's weight effective sample size is below 60% of its row count.
 
 Coverage can differ sharply. It depends on how the outcome model's errors line up with errors in the estimated treatment probabilities.
 
-Run this example in R. The `#>` comments show the console output without its trailing spaces.
+Run the reinforcing example from the shell.
+
+```sh
+Rscript --vanilla -e 'source("R/fixed.R"); m <- fixed_moments(fixed_design(n=4000L, overlap="good", rate="fixed", alignment="reinforcing")); print(round(c(bias=m$bias,expected_mse=m$mse),4))'
+```
+
+Compare both patterns in R. The `#>` comments show the console output.
 
 ```r
 source("R/fixed.R")
@@ -101,14 +111,11 @@ When two candidates are nearly tied on validation loss, compare their effect est
 
 `R/fixed.R` computes AIPW scores from fitted nuisance models.
 
-```r
-source("R/fixed.R")
-scores <- aipw_score(y = c(0, 2), a = c(0, 1), q = c(0.5, 0.5),
-                     m0 = c(0, 0), m1 = c(1, 1))
-scores                             # 1 3
-mean(scores)                       # 2, the effect estimate
-sd(scores) / sqrt(length(scores))  # 1, its standard error
+```sh
+Rscript --vanilla -e 'source("R/fixed.R"); scores <- aipw_score(y=c(0,2), a=c(0,1), q=c(0.5,0.5), m0=c(0,0), m1=c(1,1)); print(scores); print(mean(scores)); print(sd(scores)/sqrt(length(scores)))'
 ```
+
+The output gives the scores, their mean and the standard error.
 
 ```text
 [1] 1 3

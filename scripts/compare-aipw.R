@@ -166,6 +166,13 @@ comparison_statistics <- function(data, candidate) {
     if (is.finite(scale) && scale > 0) {
       # Average squared residuals on a safe scale before converting back.
       mse <- (mean((residuals / scale)^2) * scale) * scale
+      if (mse == 0) {
+        row <- which.max(abs(residuals))
+        column <- paste0(if (data$a[row] == 1) "m1_" else "m0_", candidate)
+        csv_error(attr(data, "line_numbers")[row], paste0("'", column, "'"),
+                  paste("Mean squared prediction error rounds to zero despite a nonzero residual.",
+                        "Use smaller units to make the outcomes and predictions larger."))
+      }
     }
   }
   ate <- mean(scores)
@@ -184,14 +191,28 @@ comparison_statistics <- function(data, candidate) {
 }
 
 paired_statistics <- function(data) {
-  a <- comparison_scores(data, "a")
-  b <- comparison_scores(data, "b")
-  differences <- a - b
+  differences_at_scale <- function(scale) {
+    # The shared outcome cancels before weighting the prediction differences.
+    m0 <- data$m0_a / scale - data$m0_b / scale
+    m1 <- data$m1_a / scale - data$m1_b / scale
+    if (any(!is.finite(m0) | !is.finite(m1))) return(NULL)
+    tryCatch(aipw_score(numeric(length(m0)), data$a, data$q, m0, m1),
+             aipw_score_range_error = identity)
+  }
+
   scale <- 1
-  if (any(!is.finite(differences))) {
-    # A single difference can overflow even when its mean and interval fit.
+  differences <- differences_at_scale(scale)
+  if (!is.numeric(differences)) {
+    # A prediction or score difference can overflow even when the interval fits.
     scale <- 2
-    differences <- a / scale - b / scale
+    differences <- differences_at_scale(scale)
+  }
+  if (inherits(differences, "aipw_score_range_error")) {
+    line <- attr(data, "line_numbers")[differences$row]
+    stop(sprintf(paste("line %d, columns 'q', 'm0_a', 'm1_a', 'm0_b', 'm1_b':",
+                       "Paired AIPW score exceeds the finite numeric range.",
+                       "Check fitted probabilities or use larger units to make the predictions smaller."),
+                 line), call. = FALSE)
   }
   estimate <- mean(differences) * scale
   se <- score_standard_error(differences) * scale
@@ -265,6 +286,8 @@ if (identical(args, "--help")) {
   cat(usage, diagnostics_usage, "",
       "Compare two outcome models using predictions on the same held-out observations.",
       "The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.",
+      'Use a period as the decimal mark. A quoted "1,240" is read as 1240.',
+      'If a comma is the decimal mark in your source, export 1.240 instead of "1,240".',
       "Use --details for CSV output with standard errors and the fitted probability range.",
       "Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.",
       "Add --details for one CSV row with the paired result and both groups' weight diagnostics.",
