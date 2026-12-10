@@ -14,10 +14,9 @@ From the checkout root, download the public data and use base R to create `nsw-a
 
 ```sh
 mkdir -p .work/nsw-case
-cd .work/nsw-case
-curl -fsSL https://raw.githubusercontent.com/NickCH-K/causaldata/94e0c05b394597b65fd7b3722b3fbd62f7a6c113/R/data/nsw_mixtape.rda -o nsw.rda
+curl -fsSL https://raw.githubusercontent.com/NickCH-K/causaldata/94e0c05b394597b65fd7b3722b3fbd62f7a6c113/R/data/nsw_mixtape.rda -o .work/nsw-case/nsw.rda
 Rscript --vanilla - <<'RS'
-d <- as.data.frame(get(load("nsw.rda")))
+d <- as.data.frame(get(load(".work/nsw-case/nsw.rda")))
 set.seed(2026)
 keep <- sample.int(nrow(d), floor(nrow(d) / 2))
 train <- d[keep, ]
@@ -26,7 +25,7 @@ fit <- function(formula, arm) predict(lm(formula, train[train$treat == arm, ]), 
 p <- data.frame(y = test$re78, a = test$treat, q = mean(train$treat),
                 m0_a = fit(re78 ~ re75, 0), m1_a = fit(re78 ~ re75, 1),
                 m0_b = fit(re78 ~ re74 + re75, 0), m1_b = fit(re78 ~ re74 + re75, 1))
-write.csv(p, "nsw-aipw.csv")
+write.csv(p, ".work/nsw-case/nsw-aipw.csv")
 RS
 ```
 
@@ -34,10 +33,10 @@ Fit a separate regression in each arm on the training rows. Model A uses prior e
 
 ## Compare the models
 
-Run these commands from `.work/nsw-case` after creating `nsw-aipw.csv` above.
+Run these commands from the checkout root after creating the predictions above.
 
 ```sh
-Rscript --vanilla ../../scripts/compare-aipw.R nsw-aipw.csv
+Rscript --vanilla scripts/compare-aipw.R .work/nsw-case/nsw-aipw.csv
 ```
 
 ```text
@@ -49,7 +48,7 @@ See README.md for when to use these intervals. Use --details for the full CSV ou
 ```
 
 ```sh
-Rscript --vanilla ../../scripts/compare-aipw.R --diagnostics nsw-aipw.csv
+Rscript --vanilla scripts/compare-aipw.R --diagnostics .work/nsw-case/nsw-aipw.csv
 ```
 
 ```text

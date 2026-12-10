@@ -31,47 +31,36 @@ Compared 8 rows (4 control, 4 treated).
 See README.md for when to use these intervals. Use --details for the full CSV output.
 ```
 
-The example uses synthetic customer spend in dollars.
-Both models have the same prediction error, but their estimated effects differ.
-The interval for model B includes zero.
+The synthetic data record customer spend in dollars. Both models have equal
+prediction error and different effect estimates. Model B's interval includes zero.
 
 ## More commands
 
+Run these commands from the root of the cloned repository.
+For the job-training case, follow the linked setup first.
+
 | Task | Command |
 | --- | --- |
-| Compare models on a job-training experiment | [Follow the case instructions](docs/case-nsw.md#prepare-the-input) |
-| [See prediction preparation options](docs/usage.md#prepare-predictions-from-an-experiment-csv) | `Rscript --vanilla scripts/compare-aipw.R --prepare --help` |
-| Write a monthly report | [Follow the report example](docs/usage.md#write-a-monthly-markdown-report) |
-| [Export comparison CSV](docs/usage.md#export-the-comparison-as-csv) | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` |
 | [Estimate the paired difference](docs/usage.md#estimate-the-difference-between-the-models) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv` |
-| [Export the difference and weights](docs/usage.md#export-the-paired-difference-and-weights) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/campaign-spend.csv` |
+| [Export comparison CSV](docs/usage.md#export-the-comparison-as-csv) | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` |
+| [Prepare predictions](docs/usage.md#prepare-predictions-from-an-experiment-csv) | `Rscript --vanilla scripts/compare-aipw.R --prepare --help` |
+| [Write a monthly report](docs/usage.md#write-a-monthly-markdown-report) | `Rscript --vanilla scripts/compare-aipw.R --report --help` |
+| [Compare job-training models](docs/case-nsw.md#prepare-the-input) | `Rscript --vanilla scripts/compare-aipw.R .work/nsw-case/nsw-aipw.csv` |
 | [See command options](docs/usage.md#see-command-options) | `Rscript --vanilla scripts/compare-aipw.R --help` |
-| Use the R functions directly | [Run the score example](docs/usage.md#compute-scores-in-r) |
-| [Check the published tables](docs/usage.md#run-the-tests) | `make check` |
+
+The [usage guide](docs/usage.md) lists the full commands and their outputs.
 
 ## Input format
 
-- Use UTF-8 CSV with one physical line per observation.
-- Include `y,a,q,m0_a,m1_a,m0_b,m1_b`. The suffixes `_a` and `_b` label the two models.
-- Use complete numeric data, with `a` equal to 0 or 1 and both groups present.
-- Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. Export `1.240` for the decimal value.
-- Supply out-of-sample predictions from both models on the same rows and a shared `q` strictly between 0 and 1.
-- Use unique column names. See the [accepted CSV formats](docs/usage.md#compare-two-outcome-models-from-a-csv).
+See the [required columns and accepted CSV formats](docs/usage.md#compare-two-outcome-models-from-a-csv).
 
 ## Limits
 
-- The nominal 95% Wald intervals rely on independent observations and a reasonable normal approximation.
-- A causal interpretation requires no unmeasured confounding and overlap between the treatment groups.
-- Out-of-sample fitting can still leave model bias and reduce coverage.
-  [Refitting results](docs/results.md#refitted-nuisance-models)
-- The simulation study uses simulated treatments and outcomes, including in the check that uses public regional covariates.
-  The designs are deliberately simple, with known truth.
-  The size of the effect in real data depends on the models and the data.
+See the [conditions for interpreting the intervals](docs/usage.md#interpret-the-intervals).
 
 ## Run the tests
 
-Run `make test && make check` from the checkout root.
-The checks use R and Node.js.
+See [how to run the checks](docs/usage.md#run-the-tests).
 
 ## Sources and license
 

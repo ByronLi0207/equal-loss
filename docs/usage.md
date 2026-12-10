@@ -12,7 +12,7 @@ Use unique column names. Headers may contain surrounding spaces and use either c
 
 Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma is the decimal mark in your source, export `1.240` for that value.
 
-See the [job-training case](case-nsw.md) for a train/test split and the commands that build this CSV from public data.
+See the [job-training case](case-nsw.md#prepare-the-input) for a train/test split and the commands that build this CSV from public data.
 
 ## Prepare predictions from an experiment CSV
 
@@ -51,6 +51,26 @@ Rscript --vanilla scripts/compare-aipw.R --diagnostics crm-aipw.csv
 
 ```text
 A minus B is -0.671576 (SE 3.39443, nominal 95% Wald interval [-7.32454, 5.98139]). The interval includes zero.
+```
+
+To see all preparation options, run the preparation help command.
+
+```sh
+Rscript --vanilla scripts/compare-aipw.R --prepare --help
+```
+
+```text
+Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>
+       --output <path> --id <column> --date <column>
+       --treatment <column> --probability <column> --outcome <column>
+       --train <YYYY-MM> --holdout <YYYY-MM>
+       --model-a '~ predictor' --model-b '~ predictor + another'
+       [--categorical <column>]
+
+Fit each formula separately in the control and treated training rows.
+Write a CSV of held-out predictions with the original IDs.
+Use the recorded assignment probabilities between 0 and 1.
+Predictors are numeric unless listed with --categorical (repeat as needed).
 ```
 
 ## Write a monthly Markdown report
@@ -105,6 +125,23 @@ The report contains the following Markdown.
 
 If weights are concentrated, the terminal prints `Warning: concentrated weights. See the report for details.` The note below the table gives each flagged group's weight effective sample size, row count and largest weight share.
 
+To see all report options, run the report help command.
+
+```sh
+Rscript --vanilla scripts/compare-aipw.R --report --help
+```
+
+```text
+Usage: Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv>
+       --output <report.md> --unit <outcome unit>
+       --train <YYYY-MM> --holdout <YYYY-MM>
+       --model-a '~ predictor' --model-b '~ predictor + another'
+
+Write one Markdown table for model A, model B and their paired difference.
+Use the months, outcome unit and formulas from the prediction preparation.
+The report lists any groups with concentrated weights below the table.
+```
+
 ## Export the comparison as CSV
 
 Use `--details` for CSV with more digits, score-based standard errors and the fitted probability range.
@@ -131,7 +168,7 @@ Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.c
 A minus B is 105.781 (SE 55.2283, nominal 95% Wald interval [-2.46421, 214.027]). The interval includes zero.
 ```
 
-Use `--diagnostics` alone for the A minus B conclusion. The estimate averages the per-unit AIPW score differences. The standard error is their sample standard deviation divided by the square root of the sample size. See the [conditions for the interval](../README.md#limits).
+Use `--diagnostics` alone for the A minus B conclusion. The estimate averages the per-unit AIPW score differences. The standard error is their sample standard deviation divided by the square root of the sample size. See the [conditions for the interval](#interpret-the-intervals).
 
 ## Export the paired difference and weights
 
@@ -151,7 +188,9 @@ These cutoffs flag concentrated weights. Check the fitted treatment probabilitie
 
 ## See command options
 
-Run `Rscript --vanilla scripts/compare-aipw.R --help` for usage. It exits with status 0. An input with only one treatment group exits with status 1.
+```sh
+Rscript --vanilla scripts/compare-aipw.R --help
+```
 
 ```text
 Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>
@@ -169,6 +208,16 @@ Use --report --help for a three-row Markdown report with the experiment settings
 Warn on stderr in any mode if one row carries more than 50% of its group's weight
 or if a group's weight effective sample size is below 60% of its row count.
 ```
+
+The help command exits with status 0. An input with only one treatment group exits with status 1.
+
+## Interpret the intervals
+
+The nominal 95% Wald intervals rely on independent observations and a reasonable normal approximation. A causal interpretation requires no unmeasured confounding and overlap between the treatment groups.
+
+Out-of-sample fitting can still leave model bias and reduce coverage. See the [refitting results](results.md#refitted-nuisance-models).
+
+The study simulates treatments and outcomes in simple designs with known effects, including the design with public regional covariates. Effect sizes in real data depend on the models and the data.
 
 ## See how equal prediction error changes coverage
 
@@ -238,7 +287,23 @@ Use R and Node.js from the checkout root.
 make test && make check
 ```
 
-`make check` checks the browser data against the validation tables.
+### Check the published tables
+
+Run `make check` to compare the browser data with the R validation tables.
+
+```sh
+make check
+```
+
+```text
+node scripts/verify-demo.mjs
+All embedded browser data match the R validation CSVs cell for cell.
+Compared 144 fixed-model rows, 576 signed contributions, and 96 paired contrasts.
+Verified 576 browser plot and comparison states against R output, including signed sums and coverage from hit counts.
+Compared fixed-model Wald Wilson intervals for all 144 rows with validation/mc_intervals.csv.
+Independently reconstructed Wald and recentered paired errors for 96 fixed contrasts, plus paired errors and Wilson bounds for 44 refit summaries.
+Checked grouped-propensity coverage and Wilson bounds for 40 summaries, and validation gate counts and population losses for the separately fitted propensities.
+```
 
 ## Check the interactive page
 
