@@ -1,6 +1,8 @@
 # Empirical covariates with known synthetic assignment and potential outcomes.
 semisynthetic_refit_design <- function(fixture = "data/statcan_cma_2019.csv") {
-  rates <- utils::read.csv(fixture, encoding = "UTF-8")
+  lines <- readLines(fixture, encoding = "UTF-8")
+  if (length(lines)) lines[1L] <- sub("^\ufeff", "", lines[1L])
+  rates <- utils::read.csv(text = lines, encoding = "UTF-8")
   missing <- setdiff(c("year", "dguid", "employment_rate", "participation_rate"), names(rates))
   if (length(missing)) stop("The CMA fixture is missing required columns: ", paste(missing, collapse = ", "), ".")
   valid_rate <- function(x) is.numeric(x) && all(is.finite(x) & x >= 0 & x <= 100)

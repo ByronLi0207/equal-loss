@@ -25,7 +25,7 @@ Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-offer.csv \
   --output crm-aipw.csv --id customer_id --date campaign_month \
   --treatment offer_assigned --probability offer_probability \
   --outcome net_margin_30d_usd --train 2026-10 --holdout 2026-11 \
-  --unit 'USD per customer' --categorical assignment_channel \
+  --categorical assignment_channel \
   --model-a '~ prior_30d_net_margin_usd + prior_30d_orders + assignment_channel' \
   --model-b '~ prior_30d_net_margin_usd + prior_30d_orders + assignment_channel + prior_30d_app_sessions'
 ```
@@ -35,17 +35,15 @@ Prepared predictions for 24 held-out rows using 24 training rows.
 Wrote crm-aipw.csv.
 ```
 
-The CSV keeps the original ID column, the seven comparison fields, both months, the outcome unit and the two formulas. Use Excel's text import for numeric IDs with leading zeros. To write a Markdown table with plain-English headings, use the same command with `--format markdown` and `--output crm-aipw.md`.
+The CSV keeps the original ID, observed outcome `y`, treatment `a`, assignment probability `q` and the four predictions. In `m0_a` and `m1_a`, `0` means control, `1` means treated and `_a` means model A. The `_b` columns are for model B. Import IDs as text to keep leading zeros.
 
-```markdown
-| customer_id | Observed outcome | Treatment (0 or 1) | Assignment probability | A control prediction | A treated prediction | B control prediction | B treated prediction |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| CRM-0025 | 63.67 | 1 | 0.6 | 41.5827 | 31.7236 | 43.8739 | 44.7523 |
-```
+Keep the preparation command and the outcome unit with the CSV for reference. Older commands may still pass `--unit` and `--format csv`.
 
 To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and M/D/YYYY. Blank lines, surrounding header spaces and case differences are accepted. Put column names with internal spaces in backticks inside the formula. Use a decimal point and quote thousands separators in the CSV.
 
 Use one row per unit across the two months, with both treatment groups in each month. Use assignment probabilities from the experiment and predictors measured before treatment. List each text predictor with its own `--categorical` option. Every held-out category must appear in both training groups for the models that use it.
+
+Use the `crm-aipw.csv` created above for the paired comparison.
 
 ```sh
 Rscript --vanilla scripts/compare-aipw.R --diagnostics crm-aipw.csv
@@ -146,7 +144,7 @@ round(c(bias = cancelling$bias, expected_mse = cancelling$mse), 4)
 
 Both models have the same prediction loss. One has a bias of about 0.15 against a true effect of 1. At 4,000 observations that bias pushes coverage of a nominal 95% interval far below 95%.
 
-![Coverage of nominal 95% AIPW intervals against sample size, for outcome-model errors that cancel, partly cancel or reinforce the propensity errors. Coverage stays near 95% when they cancel and collapses as the sample grows when they reinforce.](../validation/equal-loss.png)
+![Coverage of nominal 95% AIPW intervals by sample size and error pattern.](../validation/equal-loss.png)
 
 When two candidates are nearly tied on validation loss, compare their effect estimates and intervals.
 
@@ -179,6 +177,8 @@ make all
 This runs the simulations, redraws the figures and runs the checks. `make test` runs the tests without rerunning the study.
 
 ## Run the tests
+
+Use R and Node.js from the checkout root.
 
 ```sh
 make test && make check

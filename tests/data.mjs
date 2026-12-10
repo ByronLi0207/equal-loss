@@ -6,6 +6,7 @@ assert.deepEqual(parseCsv('"a","b","c"\r\n"comma, yes",-1.2e-3,NA\r\n"a""b",0,TR
   { a: 'a"b', b: 0, c: true },
 ]);
 assert.deepEqual(parseCsv('a,b\n"NA","1"'), [{ a: 'NA', b: '1' }]);
+assert.deepEqual(parseCsv('\uFEFF"a",b\r\n1,2\r\n'), [{ a: 1, b: 2 }], 'A UTF-8 BOM should not become part of the first column name');
 assert.deepEqual(parseCsv('a,b\n"multi\nline",2\n'), [{ a: 'multi\nline', b: 2 }]);
 assert.throws(() => parseCsv('a,b\nx\n'), /column/);
 assert.throws(() => parseCsv('a,b\n"unfinished'), /quoted/);

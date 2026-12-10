@@ -9,6 +9,14 @@ stopifnot(max(abs(range(support$e) - c(0.08, 0.8684243792325055))) < 1e-12)
 stopifnot(length(design$covariate_correlation) == 1L,
           abs(design$covariate_correlation - 0.983705911037283) < 1e-12)
 
+local({
+  fixture <- "data/statcan_cma_2019.csv"
+  path <- tempfile(fileext = ".csv")
+  on.exit(unlink(path))
+  writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), readBin(fixture, "raw", n = file.size(fixture))), path)
+  stopifnot("a UTF-8 BOM does not change the design" = identical(semisynthetic_refit_design(path), design))
+})
+
 expect_bad_fixture <- function(rates, expected) {
   path <- tempfile(fileext = ".csv")
   on.exit(unlink(path))

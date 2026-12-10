@@ -64,7 +64,9 @@ heterogeneous_sign_check <- function() {
 }
 
 run_independent_checks <- function(validation) {
-  read <- function(name) utils::read.csv(file.path(validation, paste0(name, ".csv")))
+  read <- function(name) {
+    utils::read.csv(file.path(validation, paste0(name, ".csv")), fileEncoding = "UTF-8-BOM")
+  }
   save <- function(table, name) utils::write.csv(table, file.path(validation, paste0(name, ".csv")), row.names = FALSE)
   coverage <- read("fixed_coverage")
   strata <- read("fixed_strata")

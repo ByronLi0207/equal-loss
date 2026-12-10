@@ -10,11 +10,11 @@ The original release requests three citations. [Evaluating the Econometric Evalu
 
 ## Prepare the input
 
-After cloning, start in the directory that contains the `equal-loss` checkout. The code below uses base R.
+From the checkout root, download the public data and use base R to create `nsw-aipw.csv` in a working directory.
 
 ```sh
-mkdir nsw-case
-cd nsw-case
+mkdir -p .work/nsw-case
+cd .work/nsw-case
 curl -fsSL https://raw.githubusercontent.com/NickCH-K/causaldata/94e0c05b394597b65fd7b3722b3fbd62f7a6c113/R/data/nsw_mixtape.rda -o nsw.rda
 Rscript --vanilla - <<'RS'
 d <- as.data.frame(get(load("nsw.rda")))
@@ -34,8 +34,10 @@ Fit a separate regression in each arm on the training rows. Model A uses prior e
 
 ## Compare the models
 
+Run these commands from `.work/nsw-case` after creating `nsw-aipw.csv` above.
+
 ```sh
-Rscript --vanilla ../equal-loss/scripts/compare-aipw.R nsw-aipw.csv
+Rscript --vanilla ../../scripts/compare-aipw.R nsw-aipw.csv
 ```
 
 ```text
@@ -47,7 +49,7 @@ See README.md for when to use these intervals. Use --details for the full CSV ou
 ```
 
 ```sh
-Rscript --vanilla ../equal-loss/scripts/compare-aipw.R --diagnostics nsw-aipw.csv
+Rscript --vanilla ../../scripts/compare-aipw.R --diagnostics nsw-aipw.csv
 ```
 
 ```text

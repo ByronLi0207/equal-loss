@@ -19,7 +19,7 @@ test_prepare_aipw <- function() {
             "0012,2026/11/2,0,.4,20,2,3",
             '"M\u00fcnchen|2",2026-11-03,1,.6,"1,250.5","1,250",-1',
             "Outside,2026-12,0,.4,,bad,")
-  writeLines(enc2utf8(rows), input, useBytes = TRUE)
+  writeLines(enc2utf8(c(paste0("\ufeff", rows[1L]), rows[-1L])), input, useBytes = TRUE)
   args <- c("--prepare", input, "--output", output, "--id", "customer id",
             "--date", "month", "--treatment", "offered", "--probability", "probability",
             "--outcome", "profit", "--train", "2026-10", "--holdout", "2026-11",
@@ -27,23 +27,20 @@ test_prepare_aipw <- function() {
 
   help <- run(c("--prepare", "--help"))
   stopifnot(help$status == 0L, any(grepl("--categorical", help$stdout, fixed = TRUE)))
-  result <- run(args)
+  result <- run(c(args, "--format", "csv"))
   stopifnot(result$status == 0L, length(result$stderr) == 0L,
             grepl("2 held-out rows", result$stdout[1L], fixed = TRUE),
-            grepl(output, result$stdout[2L], fixed = TRUE),
+            grepl(basename(output), result$stdout[2L], fixed = TRUE),
             identical(readBin(output, "raw", n = 3L), as.raw(c(239, 187, 191))))
-  csv <- readLines(output, encoding = "UTF-8")
+  saved <- readLines(output, encoding = "UTF-8")
+  csv <- saved
   csv[1L] <- sub("^\ufeff", "", csv[1L])
   p <- read.csv(text = csv, check.names = FALSE, encoding = "UTF-8",
                 colClasses = c("Customer ID" = "character"))
-  stopifnot(identical(names(p), c("Customer ID", "y", "a", "q", "m0_a", "m1_a", "m0_b", "m1_b",
-                                  "Training month", "Holdout month", "Outcome unit",
-                                  "Model A formula", "Model B formula")),
+  stopifnot(identical(names(p), c("Customer ID", "y", "a", "q", "m0_a", "m1_a", "m0_b", "m1_b")),
             identical(enc2utf8(p[["Customer ID"]]), enc2utf8(c("0012", "M\u00fcnchen|2"))),
             identical(p$y, c(20, 1250.5)), identical(p$a, 0:1),
-            identical(p$q, c(.4, .6)), all(p[["Training month"]] == "2026-10"),
-            all(p[["Holdout month"]] == "2026-11"), all(p[["Outcome unit"]] == "USD per customer"),
-            all(p[["Model A formula"]] == "~ x"), all(p[["Model B formula"]] == "~ X + z"))
+            identical(p$q, c(.4, .6)))
   # Training z is orthogonal to the intercept and x in each arm. The
   # fitted lines are 10 + 2x and 15 + 2x. Model B adds z to each line.
   stopifnot(max(abs(as.matrix(p[5:8]) - rbind(c(14, 19, 17, 22),
@@ -55,19 +52,18 @@ test_prepare_aipw <- function() {
   stopifnot(pair$status == 0L, abs(scores$delta_ate + 10 / 3) < 1e-9)
 
   markdown <- run(c(args, "--format", "markdown"))
-  md <- readLines(output, encoding = "UTF-8")
-  stopifnot(markdown$status == 0L, any(grepl("USD per customer", md, fixed = TRUE)),
-            any(grepl("| Customer ID | Observed outcome", md, fixed = TRUE)),
-            any(grepl("M\u00fcnchen&#124;2", md, fixed = TRUE)))
+  stopifnot(markdown$status == 1L, length(markdown$stdout) == 0L,
+            any(grepl("set --format to csv", markdown$stderr, fixed = TRUE)),
+            identical(readLines(output, encoding = "UTF-8"), saved))
 
   reject <- function(data, line, column, fix, command = args) {
     writeLines(enc2utf8(data), input, useBytes = TRUE)
     result <- run(command)
     stopifnot(result$status == 1L, length(result$stdout) == 0L,
-              length(result$stderr) == 1L, grepl(input, result$stderr, fixed = TRUE),
+              length(result$stderr) == 1L, grepl(basename(input), result$stderr, fixed = TRUE),
               grepl(sprintf("line %d, column '%s'", line, column), result$stderr, fixed = TRUE),
               grepl(fix, result$stderr, fixed = TRUE),
-              identical(readLines(output, encoding = "UTF-8"), md))
+              identical(readLines(output, encoding = "UTF-8"), saved))
   }
   bad <- rows
   bad[9L] <- sub("2026/11/2", "11/31/2026", bad[9L], fixed = TRUE)
@@ -97,7 +93,7 @@ test_prepare_aipw <- function() {
   stopifnot(run(args)$status == 0L)
   stopifnot(run(c("--details", output))$status == 0L)
 
-  sample_args <- args
+  sample_args <- args[-(match("--unit", args) + 0:1)]
   sample_args[2L] <- "examples/crm-offer.csv"
   sample_args[match(c("--id", "--date", "--treatment", "--probability", "--outcome",
                       "--model-a", "--model-b"), sample_args) + 1L] <-

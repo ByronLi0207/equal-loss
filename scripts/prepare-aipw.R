@@ -1,15 +1,15 @@
 prepare_options <- c("output", "id", "date", "treatment", "probability", "outcome",
-                     "train", "holdout", "unit", "model-a", "model-b")
+                     "train", "holdout", "model-a", "model-b")
 
 prepare_help <- function() {
   cat("Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>",
       "       --output <path> --id <column> --date <column>",
       "       --treatment <column> --probability <column> --outcome <column>",
-      "       --train <YYYY-MM> --holdout <YYYY-MM> --unit <outcome unit>",
+      "       --train <YYYY-MM> --holdout <YYYY-MM>",
       "       --model-a '~ predictor' --model-b '~ predictor + another'",
-      "       [--categorical <column>] [--format csv|markdown]", "",
+      "       [--categorical <column>]", "",
       "Fit each formula separately in the control and treated training rows.",
-      "Write predictions for the same held-out units with their original IDs.",
+      "Write a CSV of held-out predictions with the original IDs.",
       "Use the recorded assignment probabilities between 0 and 1.",
       "Predictors are numeric unless listed with --categorical (repeat as needed).",
       sep = "\n")
@@ -19,7 +19,7 @@ parse_prepare_options <- function(args) {
   if (length(args) %% 2L != 0L) stop("give each option a value. See --prepare --help")
   keys <- args[seq_along(args) %% 2L == 1L]
   values <- args[seq_along(args) %% 2L == 0L]
-  allowed <- paste0("--", c(prepare_options, "categorical", "format"))
+  allowed <- paste0("--", c(prepare_options, "categorical", "format", "unit"))
   bad <- which(!keys %in% allowed | startsWith(values, "--") | !nzchar(trimws(values)))[1L]
   if (!is.na(bad)) stop("check option ", keys[bad], " and its value. See --prepare --help")
   keys <- substring(keys, 3L)
@@ -29,11 +29,10 @@ parse_prepare_options <- function(args) {
   if (length(missing)) stop("supply --", missing[1L], ". See --prepare --help")
   options <- as.list(setNames(values[keys != "categorical"], single))
   options$categorical <- values[keys == "categorical"]
-  if (any(grepl("[\r\n]", unlist(options[c("unit", "model-a", "model-b")])))) {
-    stop("put each unit or formula value on one line")
+  if (any(grepl("[\r\n]", unlist(options[c("model-a", "model-b")])))) {
+    stop("put each formula on one line")
   }
-  if (is.null(options$format)) options$format <- "csv"
-  if (!options$format %in% c("csv", "markdown")) stop("set --format to csv or markdown")
+  if (!is.null(options$format) && options$format != "csv") stop("set --format to csv")
   month_pattern <- "^[0-9]{4}-(0[1-9]|1[0-2])$"
   if (!all(grepl(month_pattern, c(options$train, options$holdout))) ||
       options$train >= options$holdout) {
@@ -103,15 +102,7 @@ predict_experiment <- function(formula, variables, data, outcome, training, hold
   predicted
 }
 
-markdown_text <- function(value) {
-  value <- gsub("&", "&amp;", value, fixed = TRUE)
-  value <- gsub("|", "&#124;", value, fixed = TRUE)
-  value <- gsub("<", "&lt;", value, fixed = TRUE)
-  gsub(">", "&gt;", value, fixed = TRUE)
-}
-
-write_experiment <- function(result, options, input) {
-  path <- options$output
+write_experiment <- function(result, path, input) {
   if (normalizePath(input, mustWork = TRUE) == normalizePath(path, mustWork = FALSE)) {
     stop("choose an --output path different from the input")
   }
@@ -120,32 +111,17 @@ write_experiment <- function(result, options, input) {
   }
   scratch <- tempfile(tmpdir = dirname(path))
   on.exit(unlink(scratch))
-  if (options$format == "csv") {
-    quote_csv <- function(value) paste0('"', gsub('"', '""', value, fixed = TRUE), '"')
-    columns <- lapply(result, function(column) {
-      if (!is.numeric(column)) return(quote_csv(column))
-      text <- sprintf("%.15g", column)
-      # Keep a probability just below 1, and other values that need more digits.
-      rounded <- as.numeric(text) != column
-      text[rounded] <- sprintf("%.17g", column[rounded])
-      text
-    })
-    lines <- c(paste0("\ufeff", paste(quote_csv(names(result)), collapse = ",")),
-               do.call(paste, c(unname(columns), sep = ",")))
-  } else {
-    values <- lapply(result[seq_len(8L)], function(column) {
-      if (is.numeric(column)) sprintf("%.6g", column) else markdown_text(column)
-    })
-    headings <- c(markdown_text(names(result)[1L]), "Observed outcome", "Treatment (0 or 1)",
-                  "Assignment probability", "A control prediction", "A treated prediction",
-                  "B control prediction", "B treated prediction")
-    row <- function(values) paste0("| ", paste(values, collapse = " | "), " |")
-    metadata <- result[-seq_len(8L)]
-    lines <- c("# Held-out predictions", "",
-               paste("- ", names(metadata), ": ", markdown_text(unlist(metadata[1L, ])), sep = ""),
-               "", row(headings), row(rep("---", length(headings))),
-               paste0("| ", do.call(paste, c(unname(values), sep = " | ")), " |"))
-  }
+  quote_csv <- function(value) paste0('"', gsub('"', '""', value, fixed = TRUE), '"')
+  columns <- lapply(result, function(column) {
+    if (!is.numeric(column)) return(quote_csv(column))
+    text <- sprintf("%.15g", column)
+    # Keep a probability just below 1, and other values that need more digits.
+    rounded <- as.numeric(text) != column
+    text[rounded] <- sprintf("%.17g", column[rounded])
+    text
+  })
+  lines <- c(paste0("\ufeff", paste(quote_csv(names(result)), collapse = ",")),
+             do.call(paste, c(unname(columns), sep = ",")))
   write_error <- function(...) {
     stop("could not write ", encodeString(path, quote = "'"), ". Check the output path and permissions")
   }
@@ -172,11 +148,8 @@ prepare_experiment <- function(input, options) {
   fields <- table$data
   lines <- table$lines[-1L]
   label <- function(index) encodeString(table$labels[index], quote = "'")
-  metadata <- list("Training month" = options$train, "Holdout month" = options$holdout,
-                   "Outcome unit" = options$unit, "Model A formula" = options[["model-a"]],
-                   "Model B formula" = options[["model-b"]])
   predicted_columns <- c("y", "a", "q", "m0_a", "m1_a", "m0_b", "m1_b")
-  if (columns["id"] %in% tolower(c(predicted_columns, names(metadata)))) {
+  if (columns["id"] %in% predicted_columns) {
     csv_error(table$lines[1L], label(idx[1L]), "this name is used in the output. Rename the ID column")
   }
   months <- experiment_months(field_values(fields[, idx[2L]]), label(idx[2L]), lines)
@@ -228,8 +201,7 @@ prepare_experiment <- function(input, options) {
         holdout, lines, labels, LETTERS[model], c("control", "treated")[arm + 1L])
     }
   }
-  result[names(metadata)] <- metadata
-  write_experiment(result, options, input)
+  write_experiment(result, options$output, input)
   cat(sprintf("Prepared predictions for %d held-out rows using %d training rows.\n",
               length(holdout), length(training)))
   cat("Wrote ", options$output, ".\n", sep = "")

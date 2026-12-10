@@ -4,7 +4,7 @@ This simulation study is for analysts estimating the average effect of a treatme
 It asks whether two outcome models with the same prediction error give equally
 reliable confidence intervals for that effect.
 
-![Coverage of nominal 95% AIPW intervals against sample size, for outcome-model errors that cancel, partly cancel or reinforce the propensity errors. Coverage stays near 95% when they cancel and collapses as the sample grows when they reinforce.](validation/equal-loss.png)
+![Coverage of nominal 95% AIPW intervals by sample size and error pattern.](validation/equal-loss.png)
 
 ## Get the code
 
@@ -39,14 +39,14 @@ The interval for model B includes zero.
 
 | Task | Command |
 | --- | --- |
-| Compare models on a job-training experiment | [Follow the case instructions](docs/case-nsw.md) |
-| [Prepare predictions from an experiment CSV](docs/usage.md#prepare-predictions-from-an-experiment-csv) | `Rscript --vanilla scripts/compare-aipw.R --prepare --help` |
+| Compare models on a job-training experiment | [Follow the case instructions](docs/case-nsw.md#prepare-the-input) |
+| [See prediction preparation options](docs/usage.md#prepare-predictions-from-an-experiment-csv) | `Rscript --vanilla scripts/compare-aipw.R --prepare --help` |
 | [Export comparison CSV](docs/usage.md#export-the-comparison-as-csv) | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` |
 | [Estimate the paired difference](docs/usage.md#estimate-the-difference-between-the-models) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv` |
 | [Export the difference and weights](docs/usage.md#export-the-paired-difference-and-weights) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/campaign-spend.csv` |
 | [See command options](docs/usage.md#see-command-options) | `Rscript --vanilla scripts/compare-aipw.R --help` |
-| Use the R functions directly | [Usage guide](docs/usage.md) |
-| [Rebuild tables and figures](docs/usage.md#reproduce-the-study) | `make all` |
+| Use the R functions directly | [Run the score example](docs/usage.md#compute-scores-in-r) |
+| [Check the published tables](docs/usage.md#run-the-tests) | `make check` |
 
 ## Input format
 
