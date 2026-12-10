@@ -87,13 +87,22 @@ Use unique column names. Headers may contain surrounding spaces and use either c
 
 Run `Rscript --vanilla scripts/compare-aipw.R --help` for usage. It exits with status 0. An input with only one treatment group exits with status 1.
 
-```text
-Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>
+### Paired effect and weight diagnostics
 
-Compare two outcome models using predictions on the same held-out observations.
-The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.
-Use --details for CSV output with standard errors and the fitted probability range.
+From the cloned repository root, run this example on synthetic monthly customer spend in dollars.
+
+```sh
+Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/promotion-orders.csv
 ```
+
+```csv
+n,delta_ate,delta_se,delta_ci_lower,delta_ci_upper,control_n,control_q_min,control_q_max,control_weight_min,control_weight_max,control_max_weight_share,treated_n,treated_q_min,treated_q_max,treated_weight_min,treated_weight_max,treated_max_weight_share
+10,11.8824742412881,20.1174971357251,-27.5470956038208,51.312044086397,5,0.17,0.7,1.20481927710843,3.33333333333333,0.334211757056843,5,0.28,0.77,1.2987012987013,3.57142857142857,0.320407493587787
+```
+
+Use `--diagnostics` alone for the A minus B conclusion. The estimate averages the per-unit AIPW score differences. The standard error is their sample standard deviation divided by the square root of the sample size. The nominal 95% Wald interval uses the conditions above and includes zero in this example.
+
+Each group reports its count, the range of `q`, the range of observed weights (`1/(1-q)` for controls and `1/q` for treated units), and the fraction of total group weight carried by its largest weight. A fraction above 0.5 triggers a warning on standard error output.
 
 ## Reproducing the study
 

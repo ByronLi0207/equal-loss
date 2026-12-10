@@ -69,6 +69,59 @@ test_compare_aipw <- function() {
     stopifnot(isTRUE(all.equal(actual, expected, tolerance = 1e-10)))
   }
 
+  diagnostics <- run(c("--diagnostics", "--details", input))
+  stopifnot(diagnostics$status == 0L, length(diagnostics$stdout) == 2L)
+  stopifnot(identical(run(c("--details", "--diagnostics", input)), diagnostics))
+  report <- read.csv(text = paste(diagnostics$stdout, collapse = "\n"))
+  stopifnot(identical(names(report), c(
+    "n", "delta_ate", "delta_se", "delta_ci_lower", "delta_ci_upper",
+    "control_n", "control_q_min", "control_q_max", "control_weight_min", "control_weight_max",
+    "control_max_weight_share", "treated_n", "treated_q_min", "treated_q_max", "treated_weight_min",
+    "treated_weight_max", "treated_max_weight_share"
+  )))
+  # The shared outcome term cancels. Hand-calculated contrasts follow the CSV row order.
+  contrasts <- c(-175 / 3, 360, 255, 40)
+  delta <- sum(contrasts) / n
+  omitted <- vapply(rows, function(i) sum(contrasts[-i]) / (n - 1), numeric(1))
+  delta_se <- sqrt((n - 1) / n * sum((omitted - delta)^2))
+  margin <- 1.959963984540054 * delta_se
+  expected <- c(n, delta, delta_se, delta - margin, delta + margin,
+                2, .25, .6, 4 / 3, 5 / 2, 15 / 23, 2, .4, .8, 5 / 4, 5 / 2, 2 / 3)
+  stopifnot(isTRUE(all.equal(unlist(report, use.names = FALSE), expected, tolerance = 1e-10)),
+            length(diagnostics$stderr) == 1L,
+            grepl("control", diagnostics$stderr, ignore.case = TRUE),
+            grepl("treated", diagnostics$stderr, ignore.case = TRUE),
+            grepl("overlap", diagnostics$stderr, ignore.case = TRUE))
+  paired_summary <- run(c("--diagnostics", input))
+  stopifnot(paired_summary$status == 0L,
+            grepl("A minus B", paired_summary$stdout[1L], fixed = TRUE),
+            any(grepl("interval includes zero", paired_summary$stdout, ignore.case = TRUE)),
+            identical(paired_summary$stderr, diagnostics$stderr))
+
+  # Equal weights in a two-row arm sit exactly at the alert threshold.
+  paired_rows <- c(rep("0,0,.5,0,5,0,0", 2L), rep("0,1,.5,-5,0,0,0", 2L))
+  paired_header <- "y,a,q,m0_a,m1_a,m0_b,m1_b"
+  writeLines(c(paired_header, paired_rows), input)
+  paired_summary <- run(c("--diagnostics", input))
+  stopifnot(paired_summary$status == 0L, length(paired_summary$stderr) == 0L,
+            any(grepl("interval excludes zero", paired_summary$stdout, ignore.case = TRUE)))
+  paired_rows[1L] <- "0,0,.6,0,5,0,0"
+  writeLines(c(paired_header, paired_rows), input)
+  one_warning <- run(c("--diagnostics", input))
+  stopifnot(one_warning$status == 0L, length(one_warning$stderr) == 1L,
+            grepl("control", one_warning$stderr, ignore.case = TRUE),
+            !grepl("treated", one_warning$stderr, ignore.case = TRUE))
+
+  # An individual difference and a group weight total can exceed the numeric range.
+  writeLines(c(paired_header, "0,0,.5,0,1e308,0,-1e308", "0,0,.5,0,0,0,0",
+               rep("0,1,1e-308,0,0,0,0", 2L)), input)
+  large <- run(c("--diagnostics", "--details", input))
+  stopifnot(large$status == 0L, length(large$stderr) == 0L)
+  large_report <- read.csv(text = paste(large$stdout, collapse = "\n"))
+  stopifnot(abs(large_report$delta_ate / 5e307 - 1) < 1e-13,
+            abs(large_report$delta_se / 5e307 - 1) < 1e-13,
+            large_report$treated_max_weight_share == .5)
+
   # One row per arm with zero predictions gives zero loss, effect and uncertainty.
   run_boundary <- function(data_rows) {
     writeLines(c("y,a,q,m0_a,m1_a,m0_b,m1_b", data_rows), input)
@@ -130,7 +183,17 @@ test_compare_aipw <- function() {
   bad_row("1e999,1,.5,1,2,1,2", "['\"]?y|1", "expected a finite number")
   bad_row("1,2,.5,1,2,1,2", "['\"]?a|2", "expected 0 or 1")
   bad_row("1,1,1,1,2,1,2", "['\"]?q|3", "expected a probability strictly between 0 and 1")
+  out_of_range_q <- run(c("--diagnostics", input))
+  expect_error(out_of_range_q, 4L, "'q'", "expected a probability strictly between 0 and 1")
+  stopifnot(grepl(basename(input), out_of_range_q$stderr, fixed = TRUE))
   bad_row("1,1,,1,2,1,2", "'q'", "missing value. Supply a fitted probability")
+  missing_q <- run(c("--diagnostics", "--details", input))
+  expect_error(missing_q, 4L, "'q'", "missing value. Supply a fitted probability")
+  stopifnot(grepl(basename(input), missing_q$stderr, fixed = TRUE))
+  writeLines(c(header, valid_row, "", "0,1,1e-309,0,0,0,0"), input)
+  unrepresentable_weight <- run(c("--diagnostics", input))
+  expect_error(unrepresentable_weight, 4L, "'q'", "Check the fitted probability")
+  stopifnot(grepl(basename(input), unrepresentable_weight$stderr, fixed = TRUE))
   bad_row("1,1,.5,1,2,NA,2", "'m0_b'", "missing value. Supply the fitted outcome")
   bad_row("1,1e-1000,.5,1,2,1,2", "'a'", "outside the finite numeric range")
   bad_row('1,1,".5"0,1,2,1,2', "['\"]?q|3", "Use double quotes around values with commas")
@@ -164,6 +227,8 @@ test_compare_aipw <- function() {
   stopifnot(help$status == 0L, length(help$stderr) == 0L,
             identical(help$stdout[1L], result$stderr),
             any(grepl("y,a,q,m0_a,m1_a,m0_b,m1_b", help$stdout, fixed = TRUE)))
+  stopifnot(any(grepl("--diagnostics", help$stdout, fixed = TRUE)),
+            any(grepl("50%", help$stdout, fixed = TRUE)))
 
   summary <- run("../../../examples/campaign-spend.csv")
   stopifnot(summary$status == 0L, length(summary$stderr) == 0L,

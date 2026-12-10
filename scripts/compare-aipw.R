@@ -127,29 +127,19 @@ read_predictions <- function(path) {
   predictions
 }
 
-comparison_statistics <- function(data, candidate) {
-  y <- data$y
-  a <- data$a
-  q <- data$q
+comparison_scores <- function(data, candidate) {
   m0 <- data[[paste0("m0_", candidate)]]
   m1 <- data[[paste0("m1_", candidate)]]
-  scores <- tryCatch(aipw_score(y, a, q, m0, m1), aipw_score_range_error = function(error) {
-    line <- attr(data, "line_numbers")[error$row]
-    stop(sprintf(paste("line %d, columns 'y', 'q', 'm0_%s', 'm1_%s': AIPW score exceeds",
-                       "the finite numeric range. Check the propensity and outcome scale."),
-                 line, candidate, candidate), call. = FALSE)
-  })
-  n <- length(y)
-  residuals <- y - ifelse(a == 1, m1, m0)
-  mse <- mean(residuals^2)
-  if (!is.finite(mse) || mse < .Machine$double.xmin) {
-    scale <- max(abs(residuals))
-    if (is.finite(scale) && scale > 0) {
-      # Average squared residuals on a safe scale before converting back.
-      mse <- (mean((residuals / scale)^2) * scale) * scale
-    }
-  }
-  ate <- mean(scores)
+  tryCatch(aipw_score(data$y, data$a, data$q, m0, m1),
+           aipw_score_range_error = function(error) {
+             line <- attr(data, "line_numbers")[error$row]
+             stop(sprintf(paste("line %d, columns 'y', 'q', 'm0_%s', 'm1_%s': AIPW score exceeds",
+                                "the finite numeric range. Check the propensity and outcome scale."),
+                          line, candidate, candidate), call. = FALSE)
+           })
+}
+
+score_standard_error <- function(scores) {
   spread <- stats::sd(scores)
   score_scale <- 1
   if (!is.finite(spread) || spread < sqrt(.Machine$double.xmin)) {
@@ -161,10 +151,28 @@ comparison_statistics <- function(data, candidate) {
       spread <- stats::sd(scaled - scaled[1L])
     }
   }
-  se <- (spread / sqrt(n)) * score_scale
+  (spread / sqrt(length(scores))) * score_scale
+}
+
+comparison_statistics <- function(data, candidate) {
+  m0 <- data[[paste0("m0_", candidate)]]
+  m1 <- data[[paste0("m1_", candidate)]]
+  scores <- comparison_scores(data, candidate)
+  n <- length(scores)
+  residuals <- data$y - ifelse(data$a == 1, m1, m0)
+  mse <- mean(residuals^2)
+  if (!is.finite(mse) || mse < .Machine$double.xmin) {
+    scale <- max(abs(residuals))
+    if (is.finite(scale) && scale > 0) {
+      # Average squared residuals on a safe scale before converting back.
+      mse <- (mean((residuals / scale)^2) * scale) * scale
+    }
+  }
+  ate <- mean(scores)
+  se <- score_standard_error(scores)
   margin <- stats::qnorm(.975) * se
   statistics <- c(n = n, mse = mse, ate = ate, se = se, ci_lower = ate - margin,
-                  ci_upper = ate + margin, q_min = min(q), q_max = max(q))
+                  ci_upper = ate + margin, q_min = min(data$q), q_max = max(data$q))
   bad <- which(!is.finite(statistics))[1L]
   if (!is.na(bad)) {
     stop(sprintf(paste("candidate %s: %s exceeds the finite numeric range.",
@@ -175,20 +183,89 @@ comparison_statistics <- function(data, candidate) {
   statistics
 }
 
+paired_statistics <- function(data) {
+  a <- comparison_scores(data, "a")
+  b <- comparison_scores(data, "b")
+  differences <- a - b
+  scale <- 1
+  if (any(!is.finite(differences))) {
+    # A single difference can overflow even when its mean and interval fit.
+    scale <- 2
+    differences <- a / scale - b / scale
+  }
+  estimate <- mean(differences) * scale
+  se <- score_standard_error(differences) * scale
+  margin <- stats::qnorm(.975) * se
+  statistics <- c(n = length(differences), delta_ate = estimate, delta_se = se,
+                  delta_ci_lower = estimate - margin, delta_ci_upper = estimate + margin)
+  if (any(!is.finite(statistics))) {
+    stop("The paired result exceeds the finite numeric range. Rescale the outcomes and predictions to smaller units.",
+         call. = FALSE)
+  }
+  statistics
+}
+
+arm_statistics <- function(data, treatment) {
+  rows <- which(data$a == treatment)
+  q <- data$q[rows]
+  weights <- 1 / (if (treatment == 1) q else 1 - q)
+  bad <- which(!is.finite(weights))[1L]
+  if (!is.na(bad)) {
+    csv_error(attr(data, "line_numbers")[rows[bad]], "'q'",
+              "inverse probability weight exceeds the finite numeric range. Check the fitted probability")
+  }
+  maximum <- max(weights)
+  # Scaling before summing also works when the sum of finite weights overflows.
+  c(n = length(rows), q_min = min(q), q_max = max(q), weight_min = min(weights),
+    weight_max = maximum, max_weight_share = 1 / sum(weights / maximum))
+}
+
+weight_share_limit <- 0.5
+
+print_diagnostics <- function(data, details) {
+  paired <- paired_statistics(data)
+  arms <- list(control = arm_statistics(data, 0), treated = arm_statistics(data, 1))
+  if (details) {
+    statistics <- c(paired, unlist(arms))
+    columns <- sub("\\.", "_", names(statistics))
+    cat(paste(columns, collapse = ","), paste(sprintf("%.15g", statistics), collapse = ","), sep = "\n")
+  } else {
+    excludes_zero <- paired["delta_ci_lower"] > 0 || paired["delta_ci_upper"] < 0
+    cat(sprintf(paste("A minus B is %.6g (SE %.6g, nominal 95%% Wald interval [%.6g, %.6g]).",
+                      "The interval %s zero."),
+                paired["delta_ate"], paired["delta_se"], paired["delta_ci_lower"],
+                paired["delta_ci_upper"], if (excludes_zero) "excludes" else "includes"), "\n", sep = "")
+  }
+  flagged <- vapply(arms, function(arm) arm["max_weight_share"] > weight_share_limit, logical(1))
+  if (any(flagged)) {
+    cat(sprintf(paste("Warning: Check fitted probabilities and treatment overlap in each flagged group (%s),",
+                      "where one observation carries more than %.0f%% of the group's weight.\n"),
+                paste(names(arms)[flagged], collapse = ", "), 100 * weight_share_limit), file = stderr())
+  }
+}
+
 args <- commandArgs(trailingOnly = TRUE)
 usage <- "Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>"
+diagnostics_usage <- "       Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>"
 if (identical(args, "--help")) {
-  cat(usage, "",
+  cat(usage, diagnostics_usage, "",
       "Compare two outcome models using predictions on the same held-out observations.",
       "The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.",
       "Use --details for CSV output with standard errors and the fitted probability range.",
+      "Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.",
+      "Add --details for one CSV row with the paired result and both groups' weight diagnostics.",
+      sprintf("Warn when one observation carries more than %.0f%% of its treatment group's weight.",
+              100 * weight_share_limit),
       sep = "\n")
   quit(save = "no", status = 0L)
 }
+diagnostics <- identical(head(args, 1L), "--diagnostics") ||
+  identical(head(args, 2L), c("--details", "--diagnostics"))
+if (diagnostics) args <- args[-match("--diagnostics", args)]
 details <- length(args) > 0L && args[1L] == "--details"
 if (details) args <- args[-1L]
-if (length(args) != 1L) {
-  cat(usage, sep = "\n", file = stderr())
+if (length(args) != 1L || (diagnostics && args[1L] %in% c("--details", "--diagnostics"))) {
+  cat(if (diagnostics) c(usage, diagnostics_usage) else usage, sep = "\n", file = stderr())
   quit(save = "no", status = 2L)
 }
 tryCatch({
@@ -202,6 +279,10 @@ tryCatch({
   repo <- dirname(dirname(normalizePath(script, mustWork = TRUE)))
   source(file.path(repo, "R", "fixed.R"))
   data <- read_predictions(args[1L])
+  if (diagnostics) {
+    print_diagnostics(data, details)
+    quit(save = "no", status = 0L)
+  }
   comparisons <- vapply(c("a", "b"), function(candidate) {
     comparison_statistics(data, candidate)
   }, numeric(8L))
@@ -223,6 +304,10 @@ tryCatch({
         sep = "\n")
   }
 }, error = function(error) {
-  cat("Error: ", conditionMessage(error), "\n", sep = "", file = stderr())
+  message <- conditionMessage(error)
+  if (diagnostics && !startsWith(message, "cannot read CSV file ")) {
+    message <- paste0(encodeString(args[1L], quote = "'"), ": ", message)
+  }
+  cat("Error: ", message, "\n", sep = "", file = stderr())
   quit(save = "no", status = 1L)
 })
