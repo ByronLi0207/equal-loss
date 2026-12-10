@@ -8,9 +8,11 @@ The file has one row per unit with `y,a,q,m0_a,m1_a,m0_b,m1_b`. The suffixes `_a
 
 Use UTF-8 CSV with one physical line per observation. Include both treated and control observations, with complete numeric data and out-of-sample predictions from both models on the same rows. The candidates share `q`, which must be strictly between 0 and 1.
 
-Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM and CRLF are accepted.
+Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM and CRLF are accepted. The leading row-name column from base R's `write.csv()` is ignored.
 
 Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma is the decimal mark in your source, export `1.240` for that value.
+
+See the [job-training case](case-nsw.md) for a train/test split and the commands that build this CSV from public data.
 
 ## Export the comparison as CSV
 

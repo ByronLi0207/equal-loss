@@ -28,12 +28,24 @@ test_compare_aipw <- function() {
   writeLines(one_large_weight, input)
   comparison_warning <- run()
   stopifnot("comparison warns on a dominant weight" =
-              comparison_warning$status == 0L && length(comparison_warning$stdout) == 4L &&
+              comparison_warning$status == 0L && length(comparison_warning$stdout) == 5L &&
               length(comparison_warning$stderr) == 1L &&
               grepl(basename(input), comparison_warning$stderr, fixed = TRUE) &&
               grepl("treated", comparison_warning$stderr, fixed = TRUE) &&
               identical(run(c("--details", input))$stderr, comparison_warning$stderr) &&
               identical(run(c("--diagnostics", input))$stderr, comparison_warning$stderr))
+
+  predictions <- data.frame(y = 0:4, a = c(0, 0, 0, 1, 1), q = .5,
+                            m0_a = 0, m1_a = 1, m0_b = 1, m1_b = 2)
+  write.csv(predictions, input, row.names = FALSE)
+  named_columns <- run(c("--details", input))
+  count_summary <- run()
+  write.csv(predictions, input)
+  stopifnot("base R CSV row names do not affect the results" =
+              named_columns$status == 0L && identical(run(c("--details", input)), named_columns))
+  stopifnot("comparison summary reports the total and both arm counts" =
+              count_summary$status == 0L &&
+              "Compared 5 rows (3 control, 2 treated)." %in% count_summary$stdout)
 
   writeLines(sub(",.40,", ",0.000001,", one_large_weight, fixed = TRUE), input)
   concentrated <- run(c("--diagnostics", "--details", input))

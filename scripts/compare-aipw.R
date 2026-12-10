@@ -99,7 +99,10 @@ read_predictions <- function(path) {
   if (!length(line_numbers)) csv_error(1L, 1L, "expected a CSV header")
   fields <- csv_fields(lines[line_numbers], line_numbers)
   header <- tolower(field_values(fields[[1L]]))
-  blank <- which(!nzchar(header))[1L]
+  unnamed <- !nzchar(header)
+  # Base R write.csv() uses an empty quoted header for its leading row names.
+  if (trimws(fields[[1L]][1L]) == '""') unnamed[1L] <- FALSE
+  blank <- which(unnamed)[1L]
   if (!is.na(blank)) csv_error(line_numbers[1L], blank, "expected a column name")
   duplicate <- anyDuplicated(header)
   if (duplicate) csv_error(line_numbers[1L], duplicate, "duplicate column name")
@@ -345,6 +348,8 @@ tryCatch({
                 a["mse"], b["mse"]),
         sprintf("Nominal 95%% intervals are [%.6g, %.6g] for model A and [%.6g, %.6g] for model B.",
                 a["ci_lower"], a["ci_upper"], b["ci_lower"], b["ci_upper"]),
+        sprintf("Compared %d rows (%d control, %d treated).",
+                a["n"], arms$control["n"], arms$treated["n"]),
         "See README.md for when to use these intervals. Use --details for the full CSV output.",
         sep = "\n")
   }

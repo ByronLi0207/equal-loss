@@ -27,6 +27,7 @@ Rscript --vanilla scripts/compare-aipw.R examples/campaign-spend.csv
 Estimated average treatment effects are 158.273 for model A and 52.4913 for model B.
 Mean squared prediction errors are 2087.5 for model A and 2087.5 for model B.
 Nominal 95% intervals are [71.8614, 244.684] for model A and [-0.513358, 105.496] for model B.
+Compared 8 rows (4 control, 4 treated).
 See README.md for when to use these intervals. Use --details for the full CSV output.
 ```
 
@@ -38,6 +39,7 @@ The interval for model B includes zero.
 
 | Task | Command |
 | --- | --- |
+| [Compare models on a job-training experiment](docs/case-nsw.md) | `Rscript --vanilla scripts/compare-aipw.R nsw-aipw.csv` |
 | [Export comparison CSV](docs/usage.md#export-the-comparison-as-csv) | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` |
 | [Estimate the paired difference](docs/usage.md#estimate-the-difference-between-the-models) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv` |
 | [Export the difference and weights](docs/usage.md#export-the-paired-difference-and-weights) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/campaign-spend.csv` |
@@ -61,7 +63,7 @@ The interval for model B includes zero.
 - A causal interpretation requires no unmeasured confounding and overlap between the treatment groups.
 - Out-of-sample fitting can still leave model bias and reduce coverage.
   [Refitting results](docs/results.md#refitted-nuisance-models)
-- Treatments and outcomes are simulated throughout, including in the check that uses public regional covariates.
+- The simulation study uses simulated treatments and outcomes, including in the check that uses public regional covariates.
   The designs are deliberately simple, with known truth.
   The size of the effect in real data depends on the models and the data.
 
