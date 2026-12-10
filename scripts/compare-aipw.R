@@ -215,18 +215,38 @@ arm_statistics <- function(data, treatment) {
               "inverse probability weight exceeds the finite numeric range. Check the fitted probability")
   }
   maximum <- max(weights)
-  # Scaling before summing also works when the sum of finite weights overflows.
+  # Scale before summing or squaring so large finite weights do not overflow.
+  scaled <- weights / maximum
+  total <- sum(scaled)
   c(n = length(rows), q_min = min(q), q_max = max(q), weight_min = min(weights),
-    weight_max = maximum, max_weight_share = 1 / sum(weights / maximum))
+    weight_max = maximum, max_weight_share = 1 / total, weight_ess = total^2 / sum(scaled^2))
 }
 
 weight_share_limit <- 0.5
+weight_ess_fraction_limit <- 0.6
 
-print_diagnostics <- function(data, details) {
-  paired <- paired_statistics(data)
-  arms <- list(control = arm_statistics(data, 0), treated = arm_statistics(data, 1))
+warn_weight_concentration <- function(arms, path) {
+  flagged <- vapply(arms, function(arm) {
+    arm["max_weight_share"] > weight_share_limit ||
+      arm["weight_ess"] < weight_ess_fraction_limit * arm["n"]
+  }, logical(1))
+  if (any(flagged)) {
+    groups <- vapply(names(arms)[flagged], function(group) {
+      arm <- arms[[group]]
+      sprintf("%s (max share %.6g%%, weight ESS %.6g of %d)",
+              group, 100 * arm["max_weight_share"], arm["weight_ess"], arm["n"])
+    }, character(1))
+    cat(sprintf(paste("Warning: %s, column 'q': concentrated weights in %s.",
+                      "Check fitted probabilities and treatment overlap.\n"),
+                encodeString(path, quote = "'"), paste(groups, collapse = ", ")), file = stderr())
+  }
+}
+
+print_diagnostics <- function(paired, arms, details) {
   if (details) {
-    statistics <- c(paired, unlist(arms))
+    arm_columns <- setdiff(names(arms[[1L]]), "weight_ess")
+    statistics <- c(paired, unlist(lapply(arms, `[`, arm_columns)),
+                    unlist(lapply(arms, `[`, "weight_ess")))
     columns <- sub("\\.", "_", names(statistics))
     cat(paste(columns, collapse = ","), paste(sprintf("%.15g", statistics), collapse = ","), sep = "\n")
   } else {
@@ -235,12 +255,6 @@ print_diagnostics <- function(data, details) {
                       "The interval %s zero."),
                 paired["delta_ate"], paired["delta_se"], paired["delta_ci_lower"],
                 paired["delta_ci_upper"], if (excludes_zero) "excludes" else "includes"), "\n", sep = "")
-  }
-  flagged <- vapply(arms, function(arm) arm["max_weight_share"] > weight_share_limit, logical(1))
-  if (any(flagged)) {
-    cat(sprintf(paste("Warning: Check fitted probabilities and treatment overlap in each flagged group (%s),",
-                      "where one observation carries more than %.0f%% of the group's weight.\n"),
-                paste(names(arms)[flagged], collapse = ", "), 100 * weight_share_limit), file = stderr())
   }
 }
 
@@ -254,8 +268,10 @@ if (identical(args, "--help")) {
       "Use --details for CSV output with standard errors and the fitted probability range.",
       "Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.",
       "Add --details for one CSV row with the paired result and both groups' weight diagnostics.",
-      sprintf("Warn when one observation carries more than %.0f%% of its treatment group's weight.",
+      sprintf("Warn on stderr in any mode if one row carries more than %.0f%% of its group's weight",
               100 * weight_share_limit),
+      sprintf("or if a group's weight effective sample size is below %.0f%% of its row count.",
+              100 * weight_ess_fraction_limit),
       sep = "\n")
   quit(save = "no", status = 0L)
 }
@@ -280,12 +296,18 @@ tryCatch({
   source(file.path(repo, "R", "fixed.R"))
   data <- read_predictions(args[1L])
   if (diagnostics) {
-    print_diagnostics(data, details)
+    paired <- paired_statistics(data)
+  } else {
+    comparisons <- vapply(c("a", "b"), function(candidate) {
+      comparison_statistics(data, candidate)
+    }, numeric(8L))
+  }
+  arms <- list(control = arm_statistics(data, 0), treated = arm_statistics(data, 1))
+  warn_weight_concentration(arms, args[1L])
+  if (diagnostics) {
+    print_diagnostics(paired, arms, details)
     quit(save = "no", status = 0L)
   }
-  comparisons <- vapply(c("a", "b"), function(candidate) {
-    comparison_statistics(data, candidate)
-  }, numeric(8L))
   if (details) {
     rows <- vapply(colnames(comparisons), function(candidate) {
       paste(c(candidate, sprintf("%.15g", comparisons[, candidate])), collapse = ",")
@@ -305,7 +327,7 @@ tryCatch({
   }
 }, error = function(error) {
   message <- conditionMessage(error)
-  if (diagnostics && !startsWith(message, "cannot read CSV file ")) {
+  if (!startsWith(message, "cannot read CSV file ")) {
     message <- paste0(encodeString(args[1L], quote = "'"), ": ", message)
   }
   cat("Error: ", message, "\n", sep = "", file = stderr())

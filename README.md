@@ -36,18 +36,15 @@ The interval for model B includes zero.
 
 ## More commands
 
-Use the linked examples for the full R calls and the browser setup.
-
 | Task | Command | Usage |
 | --- | --- | --- |
 | Export the comparison as CSV | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` | [Comparison CSV](docs/usage.md#export-the-comparison-as-csv) |
-| Estimate the difference between the effects | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/promotion-orders.csv` | [Paired difference](docs/usage.md#estimate-the-difference-between-the-models) |
-| Export the paired difference and look for large weights | `Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/promotion-orders.csv` | [Weight diagnostics](docs/usage.md#export-the-paired-difference-and-weights) |
+| Estimate the difference between the effects | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv` | [Paired difference](docs/usage.md#estimate-the-difference-between-the-models) |
+| Export the paired difference and look for large weights | `Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/campaign-spend.csv` | [Weight diagnostics](docs/usage.md#export-the-paired-difference-and-weights) |
 | See the command options | `Rscript --vanilla scripts/compare-aipw.R --help` | [Help and exit status](docs/usage.md#see-command-options) |
-| See how equal prediction error changes coverage | `source("R/fixed.R")`<br>`fixed_moments(fixed_design(...))` | [Coverage example](docs/usage.md#see-how-equal-prediction-error-changes-coverage) |
-| Compute scores and a standard error in R | `source("R/fixed.R")`<br>`aipw_score(...)` | [AIPW scores](docs/usage.md#compute-scores-in-r) |
+| Compute bias and expected MSE in R | `Rscript --vanilla -e 'source("R/fixed.R"); m <- fixed_moments(fixed_design(n=4000L, overlap="good", rate="fixed", alignment="reinforcing")); print(round(c(bias=m$bias,expected_mse=m$mse),4))'` | [Bias, MSE and coverage](docs/usage.md#see-how-equal-prediction-error-changes-coverage) |
+| Compute scores and a standard error in R | `Rscript --vanilla -e 'source("R/fixed.R"); scores <- aipw_score(y=c(0,2), a=c(0,1), q=c(0.5,0.5), m0=c(0,0), m1=c(1,1)); print(scores); print(mean(scores)); print(sd(scores)/sqrt(length(scores)))'` | [AIPW scores](docs/usage.md#compute-scores-in-r) |
 | Rebuild the study tables and figures | `make all` | [Reproduce the study](docs/usage.md#reproduce-the-study) |
-| Run the tests and check the browser data | `make test && make check` | [Tests](docs/usage.md#run-the-tests) |
 
 ## Input format
 

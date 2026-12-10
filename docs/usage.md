@@ -6,19 +6,6 @@ Run the examples from the checkout root. See [Get the code](../README.md#get-the
 
 The file has one row per unit with `y,a,q,m0_a,m1_a,m0_b,m1_b`. The suffixes `_a` and `_b` label the two outcome models.
 
-```sh
-Rscript --vanilla scripts/compare-aipw.R examples/campaign-spend.csv
-```
-
-```text
-Estimated average treatment effects are 158.273 for model A and 52.4913 for model B.
-Mean squared prediction errors are 2087.5 for model A and 2087.5 for model B.
-Nominal 95% intervals are [71.8614, 244.684] for model A and [-0.513358, 105.496] for model B.
-See README.md for when to use these intervals. Use --details for the full CSV output.
-```
-
-The example uses synthetic customer spend in dollars. The nominal 95% Wald intervals rely on independent observations and a reasonable normal approximation. A causal interpretation requires no unmeasured confounding and overlap between the treatment groups. Out-of-sample fitting can still leave model bias and reduce coverage. [Refitting results](results.md#refitted-nuisance-models)
-
 Use UTF-8 CSV with one physical line per observation. Include both treated and control observations, with complete numeric data and out-of-sample predictions from both models on the same rows. The candidates share `q`, which must be strictly between 0 and 1.
 
 Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM, CRLF and quoted thousands separators such as `"1,240"` are accepted.
@@ -39,30 +26,33 @@ b,8,2087.5,52.4913194444444,27.0436994972009,-0.513357578793183,105.495996467682
 
 ## Estimate the difference between the models
 
-From the cloned repository root, run this example on synthetic monthly customer spend in dollars.
+Use the same synthetic customer spend example as in the README.
 
 ```sh
-Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/promotion-orders.csv
+Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv
 ```
 
 ```text
-A minus B is 11.8825 (SE 20.1175, nominal 95% Wald interval [-27.5471, 51.312]). The interval includes zero.
+A minus B is 105.781 (SE 55.2283, nominal 95% Wald interval [-2.46421, 214.027]). The interval includes zero.
 ```
 
-Use `--diagnostics` alone for the A minus B conclusion. The estimate averages the per-unit AIPW score differences. The standard error is their sample standard deviation divided by the square root of the sample size. The nominal 95% Wald interval uses the conditions above and includes zero in this example.
+Use `--diagnostics` alone for the A minus B conclusion. The estimate averages the per-unit AIPW score differences. The standard error is their sample standard deviation divided by the square root of the sample size. See the [conditions for the interval](../README.md#limits).
 
 ## Export the paired difference and weights
 
 ```sh
-Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/promotion-orders.csv
+Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/campaign-spend.csv
 ```
 
 ```csv
-n,delta_ate,delta_se,delta_ci_lower,delta_ci_upper,control_n,control_q_min,control_q_max,control_weight_min,control_weight_max,control_max_weight_share,treated_n,treated_q_min,treated_q_max,treated_weight_min,treated_weight_max,treated_max_weight_share
-10,11.8824742412881,20.1174971357251,-27.5470956038208,51.312044086397,5,0.17,0.7,1.20481927710843,3.33333333333333,0.334211757056843,5,0.28,0.77,1.2987012987013,3.57142857142857,0.320407493587787
+n,delta_ate,delta_se,delta_ci_lower,delta_ci_upper,control_n,control_q_min,control_q_max,control_weight_min,control_weight_max,control_max_weight_share,treated_n,treated_q_min,treated_q_max,treated_weight_min,treated_weight_max,treated_max_weight_share,control_weight_ess,treated_weight_ess
+8,105.78125,55.2282891550252,-2.46420767161335,214.026707671613,4,0.2,0.75,1.25,4,0.442736356648732,4,0.25,0.8,1.25,4,0.429530201342282,3.27261741566625,3.30322868620741
 ```
 
-Each group reports its count, the range of `q`, the range of observed weights (`1/(1-q)` for controls and `1/q` for treated units), and the fraction of total group weight carried by its largest weight. A fraction above 0.5 triggers a warning on standard error output.
+Each group reports its count, the range of `q`, the range of observed weights (`1/(1-q)` for controls and `1/q` for treated units), and the fraction of total group weight carried by its largest weight.
+The CSV also reports weight effective sample size (ESS) for each group. It is the squared sum of the weights divided by the sum of their squares.
+Every comparison warns on standard error if one row carries more than 50% of its group's weight or if weight ESS falls below 60% of the group's row count.
+These cutoffs flag concentrated weights. Check the fitted treatment probabilities before interpreting the intervals.
 
 ## See command options
 
@@ -77,7 +67,8 @@ The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.
 Use --details for CSV output with standard errors and the fitted probability range.
 Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.
 Add --details for one CSV row with the paired result and both groups' weight diagnostics.
-Warn when one observation carries more than 50% of its treatment group's weight.
+Warn on stderr in any mode if one row carries more than 50% of its group's weight
+or if a group's weight effective sample size is below 60% of its row count.
 ```
 
 ## See how equal prediction error changes coverage

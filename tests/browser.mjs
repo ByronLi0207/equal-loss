@@ -23,6 +23,18 @@ try {
   await page.locator('#rate').selectOption('critical');
   assert.notEqual(await readout.textContent(), weakerOverlap, 'Changing rate should update the coverage readout');
 
+  const plotOptions = page.locator('#plot-options summary');
+  const plotSubtitle = page.locator('#coverage-subtitle');
+  assert.equal(await plotOptions.textContent(), 'Plot options');
+  assert.match(await plotSubtitle.textContent(), /^Wald coverage · reinforcing errors/);
+  await plotOptions.click();
+  await page.locator('#comparison').selectOption('partial');
+  await page.locator('#metric').selectOption('normal_coverage');
+  await plotOptions.click();
+  assert.equal(await plotOptions.textContent(), 'Plot options');
+  assert.match(await plotSubtitle.textContent(), /^Normal reference · partially cancelling errors/);
+  assert.ok(await plotSubtitle.isVisible());
+
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('link', { name: 'Coverage CSV', exact: true }).click(),

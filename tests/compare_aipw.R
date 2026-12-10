@@ -23,6 +23,28 @@ test_compare_aipw <- function() {
     list(status = status, stdout = readLines(stdout), stderr = readLines(stderr))
   }
 
+  campaign <- readLines("../../../examples/campaign-spend.csv")
+  one_large_weight <- sub(",.25,", ",0.000001,", campaign, fixed = TRUE)
+  writeLines(one_large_weight, input)
+  comparison_warning <- run()
+  stopifnot("comparison warns on a dominant weight" =
+              comparison_warning$status == 0L && length(comparison_warning$stdout) == 4L &&
+              length(comparison_warning$stderr) == 1L &&
+              grepl(basename(input), comparison_warning$stderr, fixed = TRUE) &&
+              grepl("treated", comparison_warning$stderr, fixed = TRUE) &&
+              identical(run(c("--details", input))$stderr, comparison_warning$stderr) &&
+              identical(run(c("--diagnostics", input))$stderr, comparison_warning$stderr))
+
+  writeLines(sub(",.40,", ",0.000001,", one_large_weight, fixed = TRUE), input)
+  concentrated <- run(c("--diagnostics", "--details", input))
+  concentrated_report <- read.csv(text = paste(concentrated$stdout, collapse = "\n"))
+  treated_weights <- 1 / c(1e-6, 1e-6, .64, .80)
+  expected_ess <- sum(treated_weights)^2 / sum(treated_weights^2)
+  stopifnot("diagnostics warn on joint weight concentration" =
+              concentrated$status == 0L && concentrated_report$treated_max_weight_share < .5 &&
+              length(concentrated$stderr) == 1L && grepl("treated", concentrated$stderr, fixed = TRUE) &&
+              isTRUE(all.equal(concentrated_report$treated_weight_ess, expected_ess)))
+
   csv <- c(" note , M1_b , Y , Q , A , M0_A , m1_a , m0_B , export_status ",
            '"North, zone","1,485.5","1,300.25",.25,0,"1,250.25","1,460.5","1,350.25",ok',
            "", "  ",
@@ -32,7 +54,8 @@ test_compare_aipw <- function() {
   bytes <- charToRaw(paste0(paste(csv, collapse = "\r\n"), "\r\n"))
   writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), bytes), input)
   result <- run(c("--details", input))
-  stopifnot(result$status == 0L, length(result$stderr) == 0L,
+  stopifnot(result$status == 0L, length(result$stderr) == 1L,
+            grepl("control", result$stderr, fixed = TRUE), grepl("treated", result$stderr, fixed = TRUE),
             length(result$stdout) == 3L, length(list.files(all.files = TRUE, no.. = TRUE)) == 0L)
   comparison <- read.csv(text = paste(result$stdout, collapse = "\n"))
   stopifnot(identical(names(comparison),
@@ -77,7 +100,7 @@ test_compare_aipw <- function() {
     "n", "delta_ate", "delta_se", "delta_ci_lower", "delta_ci_upper",
     "control_n", "control_q_min", "control_q_max", "control_weight_min", "control_weight_max",
     "control_max_weight_share", "treated_n", "treated_q_min", "treated_q_max", "treated_weight_min",
-    "treated_weight_max", "treated_max_weight_share"
+    "treated_weight_max", "treated_max_weight_share", "control_weight_ess", "treated_weight_ess"
   )))
   # The shared outcome term cancels. Hand-calculated contrasts follow the CSV row order.
   contrasts <- c(-175 / 3, 360, 255, 40)
@@ -86,7 +109,8 @@ test_compare_aipw <- function() {
   delta_se <- sqrt((n - 1) / n * sum((omitted - delta)^2))
   margin <- 1.959963984540054 * delta_se
   expected <- c(n, delta, delta_se, delta - margin, delta + margin,
-                2, .25, .6, 4 / 3, 5 / 2, 15 / 23, 2, .4, .8, 5 / 4, 5 / 2, 2 / 3)
+                2, .25, .6, 4 / 3, 5 / 2, 15 / 23, 2, .4, .8, 5 / 4, 5 / 2, 2 / 3,
+                529 / 289, 9 / 5)
   stopifnot(isTRUE(all.equal(unlist(report, use.names = FALSE), expected, tolerance = 1e-10)),
             length(diagnostics$stderr) == 1L,
             grepl("control", diagnostics$stderr, ignore.case = TRUE),
@@ -120,13 +144,14 @@ test_compare_aipw <- function() {
   large_report <- read.csv(text = paste(large$stdout, collapse = "\n"))
   stopifnot(abs(large_report$delta_ate / 5e307 - 1) < 1e-13,
             abs(large_report$delta_se / 5e307 - 1) < 1e-13,
-            large_report$treated_max_weight_share == .5)
+            large_report$treated_max_weight_share == .5, large_report$treated_weight_ess == 2)
 
   # One row per arm with zero predictions gives zero loss, effect and uncertainty.
   run_boundary <- function(data_rows) {
     writeLines(c("y,a,q,m0_a,m1_a,m0_b,m1_b", data_rows), input)
     result <- run(c("--details", input))
-    stopifnot(result$status == 0L, length(result$stderr) == 0L)
+    stopifnot(result$status == 0L, length(result$stderr) == 1L,
+              grepl("treated", result$stderr, fixed = TRUE))
     read.csv(text = paste(result$stdout, collapse = "\n"))
   }
   zero <- run_boundary(c("0,0,.5,0,0,0,0", "0,1,.5,0,0,0,0"))
@@ -193,7 +218,8 @@ test_compare_aipw <- function() {
   writeLines(c(header, valid_row, "", "0,1,1e-309,0,0,0,0"), input)
   unrepresentable_weight <- run(c("--diagnostics", input))
   expect_error(unrepresentable_weight, 4L, "'q'", "Check the fitted probability")
-  stopifnot(grepl(basename(input), unrepresentable_weight$stderr, fixed = TRUE))
+  stopifnot(grepl(basename(input), unrepresentable_weight$stderr, fixed = TRUE),
+            identical(run(), unrepresentable_weight))
   bad_row("1,1,.5,1,2,NA,2", "'m0_b'", "missing value. Supply the fitted outcome")
   bad_row("1,1e-1000,.5,1,2,1,2", "'a'", "outside the finite numeric range")
   bad_row('1,1,".5"0,1,2,1,2', "['\"]?q|3", "Use double quotes around values with commas")

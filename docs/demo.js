@@ -164,7 +164,8 @@
     write('plot-nominal', nominalPercent);
     const basis = state.metric === 'normal_coverage' ? 'Population score SD and fixed interval width'
       : `${integers.format(view.paired.replicates)} pairs per size`;
-    write('coverage-subtitle', basis);
+    const measure = element('metric').selectedOptions[0].textContent;
+    write('coverage-subtitle', `${measure} · ${comparisonLabel} errors · ${basis}`);
     element('coverage-readout').classList.toggle('visually-hidden', isInitialView());
     element('coverage-readout').replaceChildren(
       create('strong', baselinePercent), ' with cancelling errors and ',
@@ -262,9 +263,7 @@
     write('sample-size-value', size);
     element('sample-size').setAttribute('aria-valuetext', `${size} observations`);
     try {
-      const measure = element('metric').selectedOptions[0].textContent;
       const comparisonLabel = element('comparison').selectedOptions[0].textContent.toLowerCase();
-      write('plot-options-label', `${measure} · ${comparisonLabel} errors`);
       const view = lab.summarize(data, state);
       const baseline = lab.plotPoints(data, state, 'cancelling');
       const comparison = lab.plotPoints(data, state, state.comparison);
