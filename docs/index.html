@@ -25,7 +25,7 @@
   <main>
     <h1>Equal prediction loss and AIPW interval coverage</h1>
     <p class="byline">ByronLi0207 · version 0.1.0 · <time datetime="2026-12-02">2 December 2026</time></p>
-    <p>At <strong id="hero-n">4,000</strong> observations with better overlap and fixed errors, nominal <strong id="hero-nominal">95%</strong> intervals from augmented inverse probability weighting (AIPW) cover the true effect in <strong id="hero-result">95.25% versus 1.00%</strong> of runs with cancelling and reinforcing errors.</p>
+    <p>In the default scenario with <strong id="hero-n">4,000</strong> observations, better overlap and fixed errors, nominal <strong id="hero-nominal">95%</strong> intervals from augmented inverse probability weighting (AIPW) cover the true effect in <strong id="hero-result">95.25% versus 1.00%</strong> of runs with cancelling and reinforcing errors.</p>
     <p class="error" id="data-error" role="alert" hidden></p>
     <noscript><p class="error">Enable JavaScript to explore the simulation. The method and reproduction instructions are below.</p></noscript>
 
@@ -176,9 +176,8 @@
 
     <section aria-labelledby="reproduce">
       <h2 id="reproduce">Reproduce</h2>
-      <p>From the project root, use the versions in <code>environment.lock</code>. The command generates the synthetic inputs, tables, figures and browser data, then runs the tests and browser parity checks.</p>
+      <p>From the project root, use the versions in <code>environment.lock</code>. The command regenerates the tables and figures, runs the tests and checks the page's embedded data against the validation tables.</p>
       <pre><code>make all</code></pre>
-      <p><a href="study-data.js" download>Download embedded study data</a></p>
     </section>
 
     <section aria-labelledby="references">

@@ -80,33 +80,6 @@ make_figures <- function(validation, figures) {
     figure_text(0.51, 0.186, sample_axis, 0.99, figure_dek, adj = c(0.5, 0.5))
   }, footer_size = 1.12)
 
-  cover_subtitle <- c(sprintf("Better overlap. %s paired AIPW runs, %s observations each.",
-                              figure_count(focal$replicates[1L]), figure_count(focus_n)), outcome_risk)
-  cover_note <- sprintf("Paired gap %.2f percentage points. Monte Carlo SE %.2f points.",
-                        100 * focus_pair$coverage_diff, 100 * focus_pair$paired_mcse)
-  with_figure(file.path(figures, "cover.png"), 1200, title, cover_subtitle, cover_note, fixed_sources, function() {
-    limits <- c(0.236, 0.855)
-    x <- function(rate) limits[1L] + rate * diff(limits)
-    ticks <- c(0, 0.25, 0.50, 0.75, 1)
-    chart_bottom <- 0.235
-    chart_top <- 0.66
-    for (value in ticks) {
-      graphics::segments(x(value), chart_bottom, x(value), chart_top, col = figure_grid, lty = 3, lwd = 0.8)
-      figure_text(x(value), 0.208, sprintf("%.0f%%", 100 * value), 1.15, figure_note, adj = c(0.5, 0.5))
-    }
-    figure_text(x(nominal), 0.687, sprintf("Nominal %.0f%%", 100 * nominal),
-                1.20, figure_dek, adj = c(0.5, 0.5))
-    for (i in c(1L, 3L)) {
-      center <- if (i == 1L) 0.530 else 0.383
-      end <- x(focal$coverage[i])
-      fill <- if (i == 1L) figure_light else figure_blue
-      graphics::rect(x(0), center - 0.068, end, center + 0.068, col = fill, border = NA)
-      figure_text(x(0) - 0.014, center, pattern_labels[i], 1.43, adj = c(1, 0.5))
-      figure_text(end + 0.016, center, coverage_percent(focal$coverage[i]), 1.47, font = 2)
-    }
-    graphics::segments(x(nominal), chart_bottom, x(nominal), chart_top, col = figure_dek, lty = 2, lwd = 1.05)
-  }, title_size = 2.55, subtitle_size = 1.58, footer_size = 1.58)
-
   slow_end <- subset(fixed, n == max(sizes) & rate == "slower" & alignment == "reinforcing")
   slower_values <- slow_end$coverage[match(c("good", "weak"), slow_end$overlap)]
   grid_title <- c(sprintf("At %s observations, slower error decay left", figure_count(max(sizes))),

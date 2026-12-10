@@ -224,7 +224,7 @@ run_fixed_study <- function(out_dir, replicates = 6000L, seed = 20261202L,
   )
   if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   if (!dir.exists(out_dir)) stop("Cannot create the output directory.", call. = FALSE)
-  for (table in names(result)) {
+  for (table in setdiff(names(result), "checks")) {
     utils::write.csv(result[[table]], file.path(out_dir, paste0("fixed_", table, ".csv")), row.names = FALSE)
   }
   invisible(result)

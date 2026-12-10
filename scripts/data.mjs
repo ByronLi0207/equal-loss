@@ -86,9 +86,6 @@ export function collectData(validation) {
     paired: csv('fixed_pairs'),
     refit: csv('refit_summary'),
     refitSensitivity: csv('refit_sensitivity'),
-    refitPerturbed: csv('refit_perturbed'),
-    refitPopulation: csv('refit_population'),
-    refitParameters: csv('refit_parameters'),
     refitIndependentPropensity: csv('refit_independent_propensity'),
     refitIndependentPopulation: csv('refit_independent_population'),
   };

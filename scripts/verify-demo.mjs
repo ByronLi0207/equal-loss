@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { collectData, readCsv } from './data.mjs';
 import lab from '../docs/lab.js';
@@ -68,7 +68,12 @@ for (const pair of source.paired) {
   equal(reference.difference, first.normal_coverage - second.normal_coverage);
   assert.equal(reference.mcse, null);
 }
-const refitRows = [...source.refit, ...source.refitPerturbed, ...source.refitSensitivity, ...source.refitIndependentPropensity];
+const refitRows = [
+  ...source.refit,
+  ...readCsv('validation/refit_perturbed.csv'),
+  ...source.refitSensitivity,
+  ...source.refitIndependentPropensity,
+];
 let groupPropensityRows = 0;
 for (const row of refitRows) {
   equal(row.tie_count / row.reps_total, row.tie_rate);
@@ -114,5 +119,4 @@ const report = [
   `Independently reconstructed Wald and recentered paired errors for ${source.paired.length} fixed contrasts, plus paired errors and Wilson bounds for ${refitRows.length} refit summaries.`,
   `Checked grouped-propensity coverage and Wilson bounds for ${groupPropensityRows} summaries, and validation gate counts and population losses for the separately fitted propensities.`,
 ].join('\n') + '\n';
-writeFileSync('validation/browser-parity.txt', report);
 process.stdout.write(report);

@@ -120,11 +120,14 @@ read_predictions <- function(path) {
   predictions <- setNames(lapply(required, function(name) {
     numeric_column(data[, match(name, header)], name, line_numbers[-1L])
   }), required)
+  if (!all(0:1 %in% predictions$a)) {
+    stop("column 'a': include at least one control row (0) and one treated row (1)", call. = FALSE)
+  }
   attr(predictions, "line_numbers") <- line_numbers[-1L]
   predictions
 }
 
-comparison_row <- function(data, candidate) {
+comparison_statistics <- function(data, candidate) {
   y <- data$y
   a <- data$a
   q <- data$q
@@ -169,12 +172,23 @@ comparison_row <- function(data, candidate) {
                  candidate, names(statistics)[bad]),
          call. = FALSE)
   }
-  paste(c(candidate, sprintf("%.15g", statistics)), collapse = ",")
+  statistics
 }
 
 args <- commandArgs(trailingOnly = TRUE)
+usage <- "Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>"
+if (identical(args, "--help")) {
+  cat(usage, "",
+      "Compare two outcome models using predictions on the same held-out observations.",
+      "The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.",
+      "Use --details for CSV output with standard errors and the fitted probability range.",
+      sep = "\n")
+  quit(save = "no", status = 0L)
+}
+details <- length(args) > 0L && args[1L] == "--details"
+if (details) args <- args[-1L]
 if (length(args) != 1L) {
-  cat("Usage: Rscript --vanilla scripts/compare-aipw.R <predictions.csv>\n", file = stderr())
+  cat(usage, sep = "\n", file = stderr())
   quit(save = "no", status = 2L)
 }
 tryCatch({
@@ -188,8 +202,26 @@ tryCatch({
   repo <- dirname(dirname(normalizePath(script, mustWork = TRUE)))
   source(file.path(repo, "R", "fixed.R"))
   data <- read_predictions(args[1L])
-  rows <- vapply(c("a", "b"), function(candidate) comparison_row(data, candidate), character(1))
-  cat(c("candidate,n,mse,ate,se,ci_lower,ci_upper,q_min,q_max", rows), sep = "\n")
+  comparisons <- vapply(c("a", "b"), function(candidate) {
+    comparison_statistics(data, candidate)
+  }, numeric(8L))
+  if (details) {
+    rows <- vapply(colnames(comparisons), function(candidate) {
+      paste(c(candidate, sprintf("%.15g", comparisons[, candidate])), collapse = ",")
+    }, character(1))
+    cat(paste(c("candidate", rownames(comparisons)), collapse = ","), rows, sep = "\n")
+  } else {
+    a <- comparisons[, "a"]
+    b <- comparisons[, "b"]
+    cat(sprintf("Estimated average treatment effects are %.6g for model A and %.6g for model B.",
+                a["ate"], b["ate"]),
+        sprintf("Mean squared prediction errors are %.6g for model A and %.6g for model B.",
+                a["mse"], b["mse"]),
+        sprintf("Nominal 95%% intervals are [%.6g, %.6g] for model A and [%.6g, %.6g] for model B.",
+                a["ci_lower"], a["ci_upper"], b["ci_lower"], b["ci_upper"]),
+        "See README.md for when to use these intervals. Use --details for the full CSV output.",
+        sep = "\n")
+  }
 }, error = function(error) {
   cat("Error: ", conditionMessage(error), "\n", sep = "", file = stderr())
   quit(save = "no", status = 1L)

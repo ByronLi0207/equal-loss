@@ -70,7 +70,7 @@ run_independent_checks <- function(validation) {
   strata <- read("fixed_strata")
   pairs <- read("fixed_pairs")
   tolerance <- 1e-11
-  errors <- lapply(seq_len(nrow(coverage)), function(i) {
+  for (i in seq_len(nrow(coverage))) {
     row <- coverage[i, ]
     cells <- strata[strata$overlap == row$overlap & strata$rate == row$rate &
                      strata$n == row$n & strata$alignment == row$alignment, ]
@@ -78,24 +78,16 @@ run_independent_checks <- function(validation) {
     values <- with(row, c(bias, score_sd^2, mse, brier))
     direct <- abs(unname(reference) - values)
     normal <- abs(coverage_reference(row$bias, row$score_sd, row$n, row$nominal_coverage) - row$normal_coverage)
-    data.frame(row[c("overlap", "rate", "n", "alignment")],
-               bias_error = direct[1L], variance_error = direct[2L],
-               mse_error = direct[3L], brier_error = direct[4L], normal_error = normal)
-  })
-  errors <- do.call(rbind, errors)
-  stopifnot(max(unlist(errors[c("bias_error", "variance_error", "mse_error", "brier_error", "normal_error")])) < tolerance)
-  save(errors, "score_reference")
+    stopifnot(max(direct, normal) < tolerance)
+  }
 
-  paired_reference <- with(pairs, {
+  with(pairs, {
     discordant <- baseline_only + comparison_only
     mean <- (baseline_only - comparison_only) / replicates
     se <- sqrt(pmax(0, discordant - replicates * mean^2) / (replicates * (replicates - 1)))
     stopifnot(all(discordant + both_covered + neither_covered == replicates),
               all(abs(mean - coverage_diff) < tolerance), all(abs(se - paired_mcse) < tolerance))
-    data.frame(overlap, rate, n, comparison, difference_error = abs(mean - coverage_diff),
-               mcse_error = abs(se - paired_mcse))
   })
-  save(paired_reference, "paired_reference")
 
   base_cells <- strata[strata$alignment == "cancelling", ]
   by_design <- split(base_cells, interaction(base_cells$overlap, base_cells$rate, base_cells$n, drop = TRUE))
@@ -132,7 +124,7 @@ run_independent_checks <- function(validation) {
   save(intervals, "mc_intervals")
   save(heterogeneous_sign_check(), "heterogeneous_signs")
   cat(sprintf("Independent checks passed for %d fixed rows, %d paired contrasts, and %d sign families.\n",
-              nrow(errors), nrow(pairs), length(envelopes)))
+              nrow(coverage), nrow(pairs), length(envelopes)))
 }
 
 write_reporting_example <- function(validation) {

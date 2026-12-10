@@ -4,7 +4,13 @@ import { resolve, join } from 'node:path';
 import { collectData, parseRuntimeLock, serializeData } from './data.mjs';
 
 const lock = parseRuntimeLock(readFileSync('environment.lock', 'utf8'));
-if (process.versions.node !== lock.NODE) throw new Error(`Use Node.js ${lock.NODE} from environment.lock`);
+const minimumNodeMajor = Number(lock.NODE_MIN_MAJOR);
+if (!Number.isInteger(minimumNodeMajor) || minimumNodeMajor < 1) {
+  throw new Error('Set a valid NODE_MIN_MAJOR in environment.lock');
+}
+if (Number(process.versions.node.split('.')[0]) < minimumNodeMajor) {
+  throw new Error(`Use Node.js ${minimumNodeMajor} or later as specified in environment.lock`);
+}
 const work = resolve('.work');
 const temp = join(work, 'tmp');
 mkdirSync(temp, { recursive: true });
@@ -18,7 +24,7 @@ try {
   });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('R analysis failed');
-  for (const figure of ['equal-loss.png', 'cover.png', 'rate-grid.png', 'refit.png']) {
+  for (const figure of ['equal-loss.png', 'rate-grid.png', 'refit.png']) {
     const header = readFileSync(join(figures, figure)).subarray(0, 8);
     if (!header.equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error(`Invalid figure: ${figure}`);
   }

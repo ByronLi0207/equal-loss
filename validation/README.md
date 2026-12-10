@@ -4,6 +4,8 @@ Run `make all` to regenerate the outputs and run the checks. The simulations gen
 
 ## Fixed working models
 
+During reproduction, analytic checks compare calculated values with their references, and independent calculations verify score moments and paired statistics.
+
 | File | Role |
 |---|---|
 | [fixed_config.csv](fixed_config.csv) | Seeds, sample sizes, repetition counts, outcome noise, overlap and rate settings. |
@@ -13,9 +15,6 @@ Run `make all` to regenerate the outputs and run the checks. The simulations gen
 | [fixed_risk_bounds.csv](fixed_risk_bounds.csv) | Sharp bias bounds at a fixed total excess factual MSE, with attaining error directions checked against the loss budget. |
 | [fixed_critical_limit.csv](fixed_critical_limit.csv) | Analytic coverage limit for the critical product rate and its large-sample numerical check. |
 | [fixed_arm_signs.csv](fixed_arm_signs.csv) · [heterogeneous_signs.csv](heterogeneous_signs.csv) | Equal-loss and equal-bias configurations with different score dispersion, using independent arm signs or heterogeneous treatment effects. |
-| [fixed_checks.csv](fixed_checks.csv) | Calculated and reference values for each analytic check. |
-| [score_reference.csv](score_reference.csv) | Discrepancies against separately implemented scalar support enumeration. |
-| [paired_reference.csv](paired_reference.csv) | Discrepancies after reconstructing paired statistics directly from joint counts. |
 | [shared_sign_bounds.csv](shared_sign_bounds.csv) | Sharp absolute and standardized bias bounds for shared-arm signs. Each row includes an independently enumerated comparator. |
 | [normal_ablation.csv](normal_ablation.csv) | Gaussian reference with fixed width from the population score SD, changing bias and then score variance, plus observed and recentered coverage. Loss columns are signed changes in probability units. |
 | [mc_intervals.csv](mc_intervals.csv) | Wilson Monte Carlo intervals for each marginal coverage proportion. Use these to interpret cases with zero observed hits. |
@@ -45,4 +44,4 @@ Run `make all` to regenerate the outputs and run the checks. The simulations gen
 
 Comparator tables distinguish `available_count_u` and `available_count_v` from `mse_selected_available_count`. Each coverage rate divides its own hit count by its corresponding available count. Operational coverage divides selected hits by `reps_subset`. `count` and `matched_random_count` are jointly available counts used for the matched random expectation and comparison. Fields ending in `_both_available` give MSE policy or candidate coverage on that same support.
 
-The count-based refit interface builds each repetition from the two estimation-fold counts and a holdout. `refit_draws()` records the estimation total as `estimation_n`, and `refit_summarize()` verifies that the supplied sample size agrees with the count totals in every repetition. [Refit entry points](../R/refit.R) · [R tests](../tests) · [Browser parity](browser-parity.txt)
+The count-based refit interface builds each repetition from the two estimation-fold counts and a holdout. `refit_draws()` records the estimation total as `estimation_n`, and `refit_summarize()` verifies that the supplied sample size agrees with the count totals in every repetition. [Refit entry points](../R/refit.R) · [R tests](../tests)

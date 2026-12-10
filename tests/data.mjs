@@ -11,7 +11,7 @@ assert.throws(() => parseCsv('a,b\nx\n'), /column/);
 assert.throws(() => parseCsv('a,b\n"unfinished'), /quoted/);
 console.log('CSV transport and malformed-input checks passed.');
 
-const expectedLock = { R: '4.5.2', NODE: '24.16.0', LOCALE: 'C', TIMEZONE: 'UTC' };
+const expectedLock = { R: '4.5.2', NODE_MIN_MAJOR: '24', LOCALE: 'C', TIMEZONE: 'UTC' };
 const lockEntries = Object.entries(expectedLock).map(([key, value]) => `${key}=${value}`);
 for (const newline of ['\n', '\r\n']) {
   assert.deepEqual(parseRuntimeLock(lockEntries.join(newline) + newline), expectedLock);

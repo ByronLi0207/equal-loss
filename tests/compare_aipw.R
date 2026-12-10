@@ -31,7 +31,7 @@ test_compare_aipw <- function() {
            "East,1900,1800,.8,1,1510,1700,1500,ok")
   bytes <- charToRaw(paste0(paste(csv, collapse = "\r\n"), "\r\n"))
   writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), bytes), input)
-  result <- run()
+  result <- run(c("--details", input))
   stopifnot(result$status == 0L, length(result$stderr) == 0L,
             length(result$stdout) == 3L, length(list.files(all.files = TRUE, no.. = TRUE)) == 0L)
   comparison <- read.csv(text = paste(result$stdout, collapse = "\n"))
@@ -69,20 +69,20 @@ test_compare_aipw <- function() {
     stopifnot(isTRUE(all.equal(actual, expected, tolerance = 1e-10)))
   }
 
-  # Two controls with zero predictions give zero loss, effect and uncertainty.
+  # One row per arm with zero predictions gives zero loss, effect and uncertainty.
   run_boundary <- function(data_rows) {
     writeLines(c("y,a,q,m0_a,m1_a,m0_b,m1_b", data_rows), input)
-    result <- run()
+    result <- run(c("--details", input))
     stopifnot(result$status == 0L, length(result$stderr) == 0L)
     read.csv(text = paste(result$stdout, collapse = "\n"))
   }
-  zero <- run_boundary(rep("0,0,.5,0,0,0,0", 2L))
+  zero <- run_boundary(c("0,0,.5,0,0,0,0", "0,1,.5,0,0,0,0"))
   stopifnot(all(zero$n == 2L), all(zero[c("mse", "ate", "se", "ci_lower", "ci_upper")] == 0))
 
   # The two scores are +/- scale, so the standard error of their mean is scale.
   for (scale in c(1e200, 1e-200)) {
     spread <- run_boundary(c(sprintf("0,0,.5,0,%g,0,%g", scale, -scale),
-                             sprintf("0,0,.5,0,%g,0,%g", -scale, scale)))
+                             sprintf("0,1,.5,%g,0,%g,0", scale, -scale)))
     stopifnot(all(spread$mse == 0), all(spread$ate == 0),
               all(abs(spread$se / scale - 1) < 1e-13),
               all(abs(spread$ci_upper / scale - 1.959963984540054) < 1e-13),
@@ -90,13 +90,13 @@ test_compare_aipw <- function() {
   }
 
   # The largest squared residual overflows, but its mean after averaging does not.
-  large_loss <- run_boundary(c("1.5e154,0,.5,0,0,0,0", "0,0,.5,0,0,0,0"))
+  large_loss <- run_boundary(c("1.5e154,0,.5,0,0,0,0", "0,1,.5,0,0,0,0"))
   stopifnot(all(abs(large_loss$mse / 1.125e308 - 1) < 1e-13),
             all(abs(large_loss$se / 1.5e154 - 1) < 1e-13))
 
   # Average the residual squares before rounding to a subnormal number.
   tiny_loss <- run_boundary(c(rep("1.5e-162,0,.5,0,0,0,0", 3L),
-                              "2e-162,0,.5,0,0,0,0"))
+                              "2e-162,1,.5,0,0,0,0"))
   stopifnot(all(tiny_loss$mse == 2^-1074))
 
   expect_error <- function(result, line, column, reason) {
@@ -106,6 +106,15 @@ test_compare_aipw <- function() {
               grepl(reason, result$stderr, fixed = TRUE))
   }
   header <- "y,a,q,m0_a,m1_a,m0_b,m1_b"
+  for (treatment in 0:1) {
+    row <- sprintf("1,%d,.5,1,1,1,1", treatment)
+    writeLines(c(header, row, row), input)
+    result <- run()
+    stopifnot(result$status == 1L, length(result$stdout) == 0L,
+              length(result$stderr) == 1L,
+              grepl("at least one control row (0) and one treated row (1)", result$stderr, fixed = TRUE))
+  }
+
   valid_row <- "1,0,.5,1,2,1,2"
   bad_row <- function(row, column, reason) {
     writeLines(c(header, valid_row, "", row), input)
@@ -140,7 +149,7 @@ test_compare_aipw <- function() {
             grepl("line 4, columns 'y', 'q', 'm0_a', 'm1_a'", result$stderr, fixed = TRUE),
             grepl("Check the propensity and outcome scale", result$stderr, fixed = TRUE))
 
-  writeLines(c(header, valid_row, "1e200,0,.5,0,0,0,0"), input)
+  writeLines(c(header, valid_row, "1e200,1,.5,0,0,0,0"), input)
   result <- run()
   stopifnot(result$status == 1L, length(result$stdout) == 0L,
             grepl("candidate a", result$stderr, fixed = TRUE),
@@ -149,7 +158,19 @@ test_compare_aipw <- function() {
 
   result <- run(character())
   stopifnot(result$status == 2L, length(result$stdout) == 0L,
-            identical(result$stderr, "Usage: Rscript --vanilla scripts/compare-aipw.R <predictions.csv>"))
+            identical(result$stderr, "Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>"))
+
+  help <- run("--help")
+  stopifnot(help$status == 0L, length(help$stderr) == 0L,
+            identical(help$stdout[1L], result$stderr),
+            any(grepl("y,a,q,m0_a,m1_a,m0_b,m1_b", help$stdout, fixed = TRUE)))
+
+  summary <- run("../../../examples/campaign-spend.csv")
+  stopifnot(summary$status == 0L, length(summary$stderr) == 0L,
+            grepl("^Estimated average treatment effects.*158\\..*52\\.", summary$stdout[1L]),
+            any(grepl("prediction error.*2087\\.5", summary$stdout)),
+            any(grepl("nominal 95% intervals", summary$stdout, ignore.case = TRUE)),
+            any(grepl("--details", summary$stdout, fixed = TRUE)))
 }
 
 test_compare_aipw()

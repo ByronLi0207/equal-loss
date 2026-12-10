@@ -27,7 +27,7 @@ $$
 B_{\max}=\sum_x w_x|q_x-e_x|\left(\frac{|d_{1x}|}{q_x}+\frac{|d_{0x}|}{1-q_x}\right).
 $$
 
-Set both arm signs equal to the sign of $q_x-e_x$ in every nonzero term to attain the bound. Negating both arms attains the opposite signed extreme. The attainable values between the extremes are the discrete biases from the allowable sign patterns. This is the familiar AIPW bias identity applied to a sign-constrained experiment. [Misspecification bias derivation](https://doi.org/10.1002/bimj.202100118) · [Earlier misspecification analysis](https://arxiv.org/abs/1711.09388) · [Algebra and enumeration checks](../validation/fixed_checks.csv)
+Set both arm signs equal to the sign of $q_x-e_x$ in every nonzero term to attain the bound. Negating both arms attains the opposite signed extreme. The attainable values between the extremes are the discrete biases from the allowable sign patterns. This is the familiar AIPW bias identity applied to a sign-constrained experiment. [Misspecification bias derivation](https://doi.org/10.1002/bimj.202100118) · [Earlier misspecification analysis](https://arxiv.org/abs/1711.09388) · [Algebra and enumeration checks](../analysis/fixed_study.R)
 
 ### Sharp bound at fixed total factual loss
 
@@ -64,7 +64,7 @@ $$
 =\frac{\sqrt n B_{\max}}{\sqrt{C-B_{\max}^2}}.
 $$
 
-The standardized result assumes shared within-stratum signs and constant effects. The absolute-bias bound above allows independent arm signs. Both bounds have independent finite-support checks. [Standardized bounds](../validation/shared_sign_bounds.csv) · [Reference moments](../validation/score_reference.csv)
+The standardized result assumes shared within-stratum signs and constant effects. The absolute-bias bound above allows independent arm signs. Both bounds have independent finite-support checks. [Standardized bounds](../validation/shared_sign_bounds.csv) · [Scalar support calculations](../analysis/independent.R)
 
 ### Variance with heterogeneous effects
 
