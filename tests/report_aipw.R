@@ -40,7 +40,8 @@ test_report_aipw <- function() {
             identical(readBin(input, "raw", n = file.size(input)), original))
   table <- saved[startsWith(saved, "|")]
   stopifnot(length(table) == 5L,
-            table[1L] == "| Model | Estimated effect | Nominal 95% Wald interval | Mean squared prediction error |")
+            table[1L] == "| Model | Estimated effect | Nominal 95% Wald interval | Mean squared prediction error |",
+            tail(saved, 1L) == tail(table, 1L))
   cells <- lapply(strsplit(substring(table[-(1:2)], 2L), "|", fixed = TRUE), trimws)
   stopifnot(identical(vapply(cells, `[`, character(1), 1L), c("A", "B", "A minus B")),
             identical(vapply(cells, `[`, character(1), 4L), c("1.75", "0.5", "N/A")))
@@ -74,9 +75,22 @@ test_report_aipw <- function() {
 
   writeLines(sub("0002,1259,0,.5", "0002,1259,0,.999", rows, fixed = TRUE), input)
   warning <- run(args)
-  stopifnot("report warns on concentrated weights and still writes the table" =
-              warning$status == 0L && any(grepl("concentrated weights in control", warning$stderr, fixed = TRUE)) &&
-              !identical(readLines(output), saved))
+  warned_report <- readLines(output)
+  weight_note <- tail(warned_report, 1L)
+  weight_values <- regmatches(weight_note, regexec(
+    "^Concentrated weights in control \\(max share ([0-9.]+)%, weight ESS ([0-9.]+) of 2\\)\\.",
+    weight_note
+  ))[[1L]]
+  stopifnot("report lists weight concentration below the table for the affected group" =
+              length(weight_values) == 3L && sum(startsWith(warned_report, "|")) == 5L,
+            abs(as.numeric(weight_values[2L]) - 100 * 500 / 501) < 1e-4,
+            abs(as.numeric(weight_values[3L]) - 501^2 / (500^2 + 1)) < 1e-5,
+            "terminal gives the conclusion, report path and a brief warning" =
+              warning$status == 0L && length(warning$stdout) == 2L &&
+              startsWith(warning$stdout[1L], "A minus B is ") &&
+              startsWith(warning$stdout[2L], "Wrote ") &&
+              endsWith(warning$stdout[2L], paste0(basename(output), ".")) &&
+              identical(warning$stderr, "Warning: concentrated weights. See the report for details."))
 }
 
 test_report_aipw()

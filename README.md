@@ -41,7 +41,7 @@ The interval for model B includes zero.
 | --- | --- |
 | Compare models on a job-training experiment | [Follow the case instructions](docs/case-nsw.md#prepare-the-input) |
 | [See prediction preparation options](docs/usage.md#prepare-predictions-from-an-experiment-csv) | `Rscript --vanilla scripts/compare-aipw.R --prepare --help` |
-| Write a monthly report | [Prepare crm-margin-predictions.csv from the example](docs/usage.md#write-a-monthly-markdown-report), then run `Rscript --vanilla scripts/compare-aipw.R --report crm-margin-predictions.csv --output crm-margin-report.md --unit 'CAD per customer' --train 2026-09 --holdout 2026-10 --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'` |
+| Write a monthly report | [Follow the report example](docs/usage.md#write-a-monthly-markdown-report) |
 | [Export comparison CSV](docs/usage.md#export-the-comparison-as-csv) | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` |
 | [Estimate the paired difference](docs/usage.md#estimate-the-difference-between-the-models) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv` |
 | [Export the difference and weights](docs/usage.md#export-the-paired-difference-and-weights) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/campaign-spend.csv` |

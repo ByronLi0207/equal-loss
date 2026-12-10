@@ -55,24 +55,26 @@ A minus B is -0.671576 (SE 3.39443, nominal 95% Wald interval [-7.32454, 5.98139
 
 ## Write a monthly Markdown report
 
-The [synthetic retail example](../examples/crm-margin.csv) has 72 customers, split between September and October. Offer probabilities are 0.40 for email, 0.60 for app push and 0.50 for SMS. The outcome is the 30-day net margin after coupon cost, in CAD per customer.
+Run the block below to create `crm-margin-predictions.csv` from the [synthetic retail example](../examples/crm-margin.csv) and write the report. The 72 customers are split between September and October. Offer probabilities are 0.40 for email, 0.60 for app push and 0.50 for SMS. The outcome is the 30-day net margin after coupon cost, in CAD per customer.
+
+The two commands share the months and formulas set at the top of the block.
 
 ```sh
-Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-margin.csv \
-  --output crm-margin-predictions.csv --id customer_id --date assignment_date \
-  --treatment offer_assigned --probability offer_probability \
-  --outcome net_margin_30d_cad --train 2026-09 --holdout 2026-10 \
-  --categorical acquisition_channel \
-  --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
-  --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
+(
+  set -- --train 2026-09 --holdout 2026-10 \
+    --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
+    --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
 
-Rscript --vanilla scripts/compare-aipw.R --report crm-margin-predictions.csv \
-  --output crm-margin-report.md --unit 'CAD per customer' --train 2026-09 --holdout 2026-10 \
-  --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
-  --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
+  Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-margin.csv \
+    --output crm-margin-predictions.csv --id customer_id --date assignment_date \
+    --treatment offer_assigned --probability offer_probability \
+    --outcome net_margin_30d_cad --categorical acquisition_channel "$@" &&
+  Rscript --vanilla scripts/compare-aipw.R --report crm-margin-predictions.csv \
+    --output crm-margin-report.md --unit 'CAD per customer' "$@"
+)
 ```
 
-Pass the same months and formulas used to prepare the predictions, and the unit of the observed outcome. The report gets the group counts from the prediction rows. Use the original `customer_id` in `crm-margin-predictions.csv` to look up a customer.
+Set `--unit` to the unit of the observed outcome. The report gets the group counts from the prediction rows. Use the original `customer_id` in `crm-margin-predictions.csv` to look up a customer.
 
 ```text
 Prepared predictions for 36 held-out rows using 36 training rows.
@@ -100,6 +102,8 @@ The report contains the following Markdown.
 | B | 8.17718 | [0.295829, 16.0585] | 107.372 |
 | A minus B | 3.15226 | [-2.71049, 9.01501] | N/A |
 ```
+
+If weights are concentrated, the terminal prints `Warning: concentrated weights. See the report for details.` The note below the table gives each flagged group's weight effective sample size, row count and largest weight share.
 
 ## Export the comparison as CSV
 

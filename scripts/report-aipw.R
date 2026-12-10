@@ -5,6 +5,7 @@ report_help <- function() {
       "       --model-a '~ predictor' --model-b '~ predictor + another'", "",
       "Write one Markdown table for model A, model B and their paired difference.",
       "Use the months, outcome unit and formulas from the prediction preparation.",
+      "The report lists any groups with concentrated weights below the table.",
       sep = "\n")
 }
 
@@ -41,7 +42,7 @@ markdown_code <- function(value) {
   paste0(fence, value, fence)
 }
 
-write_model_report <- function(input, options, comparisons, paired, arms) {
+write_model_report <- function(input, options, comparisons, paired, arms, weight_warnings) {
   path <- options$output
   if (normalizePath(input, mustWork = TRUE) == normalizePath(path, mustWork = FALSE)) {
     stop("choose an --output path different from the input")
@@ -71,6 +72,10 @@ write_model_report <- function(input, options, comparisons, paired, arms) {
     sprintf("| A minus B | %.6g | [%.6g, %.6g] | N/A |", paired["delta_ate"],
             paired["delta_ci_lower"], paired["delta_ci_upper"])
   )
+  if (length(weight_warnings)) {
+    lines <- c(lines, "", paste0("Concentrated weights in ", paste(weight_warnings, collapse = ", "),
+                                 ". Check fitted probabilities and treatment overlap."))
+  }
   scratch <- tempfile(tmpdir = dirname(path))
   on.exit(unlink(scratch))
   write_error <- function(...) {

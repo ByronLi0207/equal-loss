@@ -259,21 +259,16 @@ arm_statistics <- function(data, treatment) {
 weight_share_limit <- 0.5
 weight_ess_fraction_limit <- 0.6
 
-warn_weight_concentration <- function(arms, path) {
+weight_concentration_groups <- function(arms) {
   flagged <- vapply(arms, function(arm) {
     arm["max_weight_share"] > weight_share_limit ||
       arm["weight_ess"] < weight_ess_fraction_limit * arm["n"]
   }, logical(1))
-  if (any(flagged)) {
-    groups <- vapply(names(arms)[flagged], function(group) {
-      arm <- arms[[group]]
-      sprintf("%s (max share %.6g%%, weight ESS %.6g of %d)",
-              group, 100 * arm["max_weight_share"], arm["weight_ess"], arm["n"])
-    }, character(1))
-    cat(sprintf(paste("Warning: %s, column 'q': concentrated weights in %s.",
-                      "Check fitted probabilities and treatment overlap.\n"),
-                encodeString(path, quote = "'"), paste(groups, collapse = ", ")), file = stderr())
-  }
+  vapply(names(arms)[flagged], function(group) {
+    arm <- arms[[group]]
+    sprintf("%s (max share %.6g%%, weight ESS %.6g of %d)",
+            group, 100 * arm["max_weight_share"], arm["weight_ess"], arm["n"])
+  }, character(1))
 }
 
 print_diagnostics <- function(paired, arms, details) {
@@ -363,12 +358,21 @@ tryCatch({
     }, numeric(8L))
   }
   arms <- list(control = arm_statistics(data, 0), treated = arm_statistics(data, 1))
-  warn_weight_concentration(arms, args[1L])
+  weight_warnings <- weight_concentration_groups(arms)
   if (report) {
-    write_model_report(args[1L], report_options, comparisons, paired, arms)
+    write_model_report(args[1L], report_options, comparisons, paired, arms, weight_warnings)
     print_diagnostics(paired, arms, FALSE)
     cat("Wrote ", report_options$output, ".\n", sep = "")
+    if (length(weight_warnings)) {
+      cat("Warning: concentrated weights. See the report for details.\n", file = stderr())
+    }
     quit(save = "no", status = 0L)
+  }
+  if (length(weight_warnings)) {
+    cat(sprintf(paste("Warning: %s, column 'q': concentrated weights in %s.",
+                      "Check fitted probabilities and treatment overlap.\n"),
+                encodeString(args[1L], quote = "'"), paste(weight_warnings, collapse = ", ")),
+        file = stderr())
   }
   if (diagnostics) {
     print_diagnostics(paired, arms, details)
