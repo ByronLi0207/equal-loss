@@ -42,6 +42,24 @@ mean(scores)  # 2, the effect estimate; sd(scores) / sqrt(n) is its standard err
 
 [docs/index.html](docs/index.html) is a page where the overlap, the error rates and the sign pattern can be changed. It runs from a local copy.
 
+### Compare two outcome models from a CSV
+
+The file has one row per unit: the outcome `y`, the treatment `a`, the fitted treatment probability `q`, and each candidate's fitted outcomes as `m0_<name>` and `m1_<name>`.
+
+```sh
+Rscript --vanilla scripts/compare-aipw.R examples/campaign-spend.csv
+```
+
+```csv
+candidate,n,mse,ate,se,ci_lower,ci_upper,q_min,q_max
+a,8,2087.5,158.272569444444,44.08813929216,71.8614042864257,244.683734602463,0.2,0.8
+b,8,2087.5,52.4913194444444,27.0436994972009,-0.513357578793183,105.495996467682,0.2,0.8
+```
+
+Provide out-of-sample predictions on the same observations in `y,a,q,m0_a,m1_a,m0_b,m1_b`. The candidates share `q`, which must be strictly between 0 and 1. The suffixes `_a` and `_b` identify the candidate models. The command accepts case-insensitive headers, extra columns, blank lines, a UTF-8 BOM, CRLF, and quoted thousands separators such as `"1,240"`. Use one physical line per observation and at least two observations.
+
+The output gives observed-arm MSE, the AIPW estimate, its score-based standard error and 95% Wald interval for independent observations, and the range of the fitted propensities. The example is synthetic customer spend in dollars.
+
 ## Reproducing the study
 
 ```sh
