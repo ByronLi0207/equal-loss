@@ -52,25 +52,28 @@ csv_fields <- function(lines, line_numbers, use_bytes = FALSE) {
   fields
 }
 
-field_values <- function(fields) {
+field_values <- function(fields, preserve_quoted_spaces = FALSE) {
   values <- trimws(fields)
   quoted <- startsWith(values, '"')
-  values[quoted] <- trimws(gsub('""', '"',
-                               substring(values[quoted], 2L, nchar(values[quoted]) - 1L),
-                               fixed = TRUE))
+  values[quoted] <- gsub('""', '"',
+                        substring(values[quoted], 2L, nchar(values[quoted]) - 1L),
+                        fixed = TRUE)
+  if (!preserve_quoted_spaces) values[quoted] <- trimws(values[quoted])
   values
 }
 
-numeric_column <- function(fields, name, line_numbers) {
+numeric_column <- function(fields, name, line_numbers, role = name) {
   values <- field_values(fields)
-  column <- paste0("'", name, "'")
+  column <- encodeString(name, quote = "'")
   pattern <- "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
   numbers <- suppressWarnings(as.numeric(gsub(",", "", values, fixed = TRUE)))
   bad <- which(!grepl(pattern, values, perl = TRUE) | !is.finite(numbers))[1L]
   if (!is.na(bad)) {
     if (toupper(values[bad]) %in% c("", "NA", "N/A", "#N/A", "NULL")) {
-      replacement <- switch(name, y = "the observed outcome", a = "the recorded treatment (0 or 1)",
-                            q = "a fitted probability strictly between 0 and 1", "the fitted outcome")
+      replacement <- switch(role, y = "the observed outcome", a = "the recorded treatment (0 or 1)",
+                            q = "a fitted probability strictly between 0 and 1",
+                            assignment_probability = "the assignment probability strictly between 0 and 1",
+                            predictor = "a numeric predictor", "the fitted outcome")
       csv_error(line_numbers[bad], column, paste("missing value. Supply", replacement))
     }
     csv_error(line_numbers[bad], column,
@@ -81,24 +84,24 @@ numeric_column <- function(fields, name, line_numbers) {
   if (!is.na(bad)) {
     csv_error(line_numbers[bad], column, "value is outside the finite numeric range. Check the exponent")
   }
-  if (name == "a") {
+  if (role == "a") {
     bad <- which(!numbers %in% 0:1)[1L]
-    if (!is.na(bad)) csv_error(line_numbers[bad], "'a'", "expected 0 or 1")
+    if (!is.na(bad)) csv_error(line_numbers[bad], column, "expected 0 or 1")
   }
-  if (name == "q") {
+  if (role %in% c("q", "assignment_probability")) {
     bad <- which(numbers <= 0 | numbers >= 1)[1L]
-    if (!is.na(bad)) csv_error(line_numbers[bad], "'q'", "expected a probability strictly between 0 and 1")
+    if (!is.na(bad)) csv_error(line_numbers[bad], column, "expected a probability strictly between 0 and 1")
   }
   numbers
 }
 
-read_predictions <- function(path) {
-  required <- c("y", "a", "q", "m0_a", "m1_a", "m0_b", "m1_b")
+read_csv_table <- function(path, required) {
   lines <- read_csv_lines(path)
   line_numbers <- which(nzchar(trimws(lines)))
   if (!length(line_numbers)) csv_error(1L, 1L, "expected a CSV header")
   fields <- csv_fields(lines[line_numbers], line_numbers)
-  header <- tolower(field_values(fields[[1L]]))
+  labels <- field_values(fields[[1L]])
+  header <- tolower(labels)
   unnamed <- !nzchar(header)
   # Base R write.csv() uses an empty quoted header for its leading row names.
   if (trimws(fields[[1L]][1L]) == '""') unnamed[1L] <- FALSE
@@ -120,8 +123,15 @@ read_predictions <- function(path) {
     csv_error(tail(line_numbers, 1L) + 1L, 1L, "expected at least two data rows")
   }
   data <- matrix(unlist(fields[-1L], use.names = FALSE), ncol = length(header), byrow = TRUE)
+  list(data = data, header = header, labels = labels, lines = line_numbers)
+}
+
+read_predictions <- function(path) {
+  required <- c("y", "a", "q", "m0_a", "m1_a", "m0_b", "m1_b")
+  table <- read_csv_table(path, required)
+  line_numbers <- table$lines
   predictions <- setNames(lapply(required, function(name) {
-    numeric_column(data[, match(name, header)], name, line_numbers[-1L])
+    numeric_column(table$data[, match(name, table$header)], name, line_numbers[-1L])
   }), required)
   if (!all(0:1 %in% predictions$a)) {
     stop("column 'a': include at least one control row (0) and one treated row (1)", call. = FALSE)
@@ -282,7 +292,22 @@ print_diagnostics <- function(paired, arms, details) {
   }
 }
 
+script_root <- function() {
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1L])
+  # The Unix R launcher encodes whitespace in the script argument.
+  if (.Platform$OS.type == "unix") {
+    script <- gsub("~+~", " ", script, fixed = TRUE, useBytes = TRUE)
+    script <- gsub("~t~", "\t", script, fixed = TRUE, useBytes = TRUE)
+    script <- gsub("~n~", "\n", script, fixed = TRUE, useBytes = TRUE)
+  }
+  dirname(dirname(normalizePath(script, mustWork = TRUE)))
+}
+
 args <- commandArgs(trailingOnly = TRUE)
+if (identical(head(args, 1L), "--prepare")) {
+  source(file.path(script_root(), "scripts", "prepare-aipw.R"))
+  quit(save = "no", status = prepare_command(args[-1L]))
+}
 usage <- "Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>"
 diagnostics_usage <- "       Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>"
 if (identical(args, "--help")) {
@@ -311,15 +336,7 @@ if (length(args) != 1L || (diagnostics && args[1L] %in% c("--details", "--diagno
   quit(save = "no", status = 2L)
 }
 tryCatch({
-  script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1L])
-  # The Unix R launcher encodes whitespace in the script argument.
-  if (.Platform$OS.type == "unix") {
-    script <- gsub("~+~", " ", script, fixed = TRUE, useBytes = TRUE)
-    script <- gsub("~t~", "\t", script, fixed = TRUE, useBytes = TRUE)
-    script <- gsub("~n~", "\n", script, fixed = TRUE, useBytes = TRUE)
-  }
-  repo <- dirname(dirname(normalizePath(script, mustWork = TRUE)))
-  source(file.path(repo, "R", "fixed.R"))
+  source(file.path(script_root(), "R", "fixed.R"))
   data <- read_predictions(args[1L])
   if (diagnostics) {
     paired <- paired_statistics(data)

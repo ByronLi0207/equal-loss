@@ -14,6 +14,47 @@ Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma
 
 See the [job-training case](case-nsw.md) for a train/test split and the commands that build this CSV from public data.
 
+## Prepare predictions from an experiment CSV
+
+The [synthetic coupon experiment](../examples/crm-offer.csv) has 24 customers in each month. The outcome is net margin over 30 days in USD per customer. The recorded offer probabilities are 0.40 for email and 0.60 for app.
+
+Use October to train and November to compare. Model A uses prior margin, orders and channel. Model B adds prior app sessions. The script fits each model with base R's linear regression separately for the two treatment groups.
+
+```sh
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-offer.csv \
+  --output crm-aipw.csv --id customer_id --date campaign_month \
+  --treatment offer_assigned --probability offer_probability \
+  --outcome net_margin_30d_usd --train 2026-10 --holdout 2026-11 \
+  --unit 'USD per customer' --categorical assignment_channel \
+  --model-a '~ prior_30d_net_margin_usd + prior_30d_orders + assignment_channel' \
+  --model-b '~ prior_30d_net_margin_usd + prior_30d_orders + assignment_channel + prior_30d_app_sessions'
+```
+
+```text
+Prepared predictions for 24 held-out rows using 24 training rows.
+Wrote crm-aipw.csv.
+```
+
+The CSV keeps the original ID column, the seven comparison fields, both months, the outcome unit and the two formulas. Use Excel's text import for numeric IDs with leading zeros. To write a Markdown table with plain-English headings, use the same command with `--format markdown` and `--output crm-aipw.md`.
+
+```markdown
+| customer_id | Observed outcome | Treatment (0 or 1) | Assignment probability | A control prediction | A treated prediction | B control prediction | B treated prediction |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| CRM-0025 | 63.67 | 1 | 0.6 | 41.5827 | 31.7236 | 43.8739 | 44.7523 |
+```
+
+To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and M/D/YYYY. Blank lines, surrounding header spaces and case differences are accepted. Put column names with internal spaces in backticks inside the formula. Use a decimal point and quote thousands separators in the CSV.
+
+Use one row per unit across the two months, with both treatment groups in each month. Use assignment probabilities from the experiment and predictors measured before treatment. List each text predictor with its own `--categorical` option. Every held-out category must appear in both training groups for the models that use it.
+
+```sh
+Rscript --vanilla scripts/compare-aipw.R --diagnostics crm-aipw.csv
+```
+
+```text
+A minus B is -0.671576 (SE 3.39443, nominal 95% Wald interval [-7.32454, 5.98139]). The interval includes zero.
+```
+
 ## Export the comparison as CSV
 
 Use `--details` for CSV with more digits, score-based standard errors and the fitted probability range.

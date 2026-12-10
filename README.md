@@ -39,13 +39,13 @@ The interval for model B includes zero.
 
 | Task | Command |
 | --- | --- |
-| [Compare models on a job-training experiment](docs/case-nsw.md) | `Rscript --vanilla scripts/compare-aipw.R nsw-aipw.csv` |
+| Compare models on a job-training experiment | [Follow the case instructions](docs/case-nsw.md) |
+| [Prepare predictions from an experiment CSV](docs/usage.md#prepare-predictions-from-an-experiment-csv) | `Rscript --vanilla scripts/compare-aipw.R --prepare --help` |
 | [Export comparison CSV](docs/usage.md#export-the-comparison-as-csv) | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` |
 | [Estimate the paired difference](docs/usage.md#estimate-the-difference-between-the-models) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv` |
 | [Export the difference and weights](docs/usage.md#export-the-paired-difference-and-weights) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics --details examples/campaign-spend.csv` |
 | [See command options](docs/usage.md#see-command-options) | `Rscript --vanilla scripts/compare-aipw.R --help` |
-| [Compute bias and expected MSE in R](docs/usage.md#see-how-equal-prediction-error-changes-coverage) | |
-| [Compute scores and a standard error in R](docs/usage.md#compute-scores-in-r) | |
+| Use the R functions directly | [Usage guide](docs/usage.md) |
 | [Rebuild tables and figures](docs/usage.md#reproduce-the-study) | `make all` |
 
 ## Input format
