@@ -4,6 +4,8 @@ This simulation study is for analysts estimating the average effect of a treatme
 It asks whether two outcome models with the same prediction error give equally
 reliable confidence intervals for that effect.
 
+[Open the coverage demo](https://byronli0207.github.io/equal-loss/).
+
 ![Coverage of nominal 95% AIPW intervals by sample size and error pattern.](validation/equal-loss.png)
 
 ## Get the code
