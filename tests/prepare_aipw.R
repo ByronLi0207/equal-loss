@@ -68,6 +68,58 @@ test_prepare_aipw <- function() {
   bad <- rows
   bad[9L] <- sub("2026/11/2", "11/31/2026", bad[9L], fixed = TRUE)
   reject(bad, 9L, "MONTH", "Use YYYY-MM")
+  bad[9L] <- sub("2026/11/2", "17/11/2026", rows[9L], fixed = TRUE)
+  reject(bad, 9L, "MONTH", "For day-first dates, re-export the column as YYYY-MM-DD")
+  bad <- rows
+  bad[9L] <- sub(",20,", ",,", bad[9L], fixed = TRUE)
+  reject(bad, 9L, "Profit", "If the outcome is pending, wait until it is available and re-export")
+
+  writeLines(enc2utf8(rows), input, useBytes = TRUE)
+  guessed_header <- args
+  guessed_header[match("--outcome", args) + 1L] <- "Profit (USD)"
+  unavailable <- run(guessed_header)
+  stopifnot("missing mapping shows the requested name and exported headers" =
+              unavailable$status == 1L && length(unavailable$stdout) == 0L &&
+              length(unavailable$stderr) == 1L &&
+              grepl("line 1, column 'Profit (USD)'", unavailable$stderr, fixed = TRUE) &&
+              grepl("Available headers are 'Customer ID', 'MONTH', 'Offered', 'Probability', 'Profit'",
+                    unavailable$stderr, fixed = TRUE))
+
+  excel <- rows
+  excel[1L] <- sub(" X ", " Prior Orders ", excel[1L], fixed = TRUE)
+  excel[nzchar(excel)] <- paste0(excel[nzchar(excel)], ',"",')
+  excel[1L] <- paste0("\ufeff", excel[1L])
+  write_excel <- function(data) {
+    writeBin(charToRaw(enc2utf8(paste0(paste(data, collapse = "\r\n"), "\r\n"))), input)
+  }
+  excel_args <- args
+  excel_args[match(c("--model-a", "--model-b"), args) + 1L] <-
+    c("~ `Prior Orders`", "~ `Prior Orders` + z")
+  write_excel(excel)
+  padded <- run(excel_args)
+  stopifnot("BOM and CRLF export discards empty trailing columns with identical predictions" =
+              padded$status == 0L && length(padded$stderr) == 0L &&
+              identical(readLines(output, encoding = "UTF-8"), saved))
+
+  populated_tail <- excel
+  populated_tail[9L] <- paste0(populated_tail[9L], "keep this")
+  write_excel(populated_tail)
+  unnamed <- run(excel_args)
+  stopifnot("a value under a blank trailing header is reported at its row and column" =
+              unnamed$status == 1L && length(unnamed$stdout) == 0L &&
+              grepl("line 9, column 9", unnamed$stderr, fixed = TRUE) &&
+              grepl("Name the column or remove it from the CSV", unnamed$stderr, fixed = TRUE) &&
+              identical(readLines(output, encoding = "UTF-8"), saved))
+
+  short_tail <- excel
+  short_tail[9L] <- sub(",$", "", short_tail[9L])
+  write_excel(short_tail)
+  ragged <- run(excel_args)
+  stopifnot("row width is validated before dropping any empty trailing columns" =
+              ragged$status == 1L && length(ragged$stdout) == 0L &&
+              grepl("line 9, column 9", ragged$stderr, fixed = TRUE) &&
+              grepl("expected 9 fields, found 8", ragged$stderr, fixed = TRUE))
+
   bad[9L] <- sub("2026/11/2", "2026-10", rows[9L], fixed = TRUE)
   bad[10L] <- sub("2026-11-03", "2026-10-03", rows[10L], fixed = TRUE)
   reject(bad, 1L, "MONTH", "holdout month")

@@ -8,7 +8,7 @@ The file has one row per unit with `y,a,q,m0_a,m1_a,m0_b,m1_b`. The suffixes `_a
 
 Use UTF-8 CSV with one physical line per observation. Include both treated and control observations, with complete numeric data and out-of-sample predictions from both models on the same rows. The candidates share `q`, which must be strictly between 0 and 1.
 
-Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM and CRLF are accepted. The leading row-name column from base R's `write.csv()` is ignored.
+Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM and CRLF are accepted. The leading row-name column from base R's `write.csv()` and unnamed trailing columns with no values are ignored.
 
 Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma is the decimal mark in your source, export `1.240` for that value.
 
@@ -39,9 +39,11 @@ The CSV keeps the original ID, observed outcome `y`, treatment `a`, assignment p
 
 For this plain prediction CSV, keep the preparation command and outcome unit for reference. To save them in the CSV, [save experiment settings for a monthly report](#save-experiment-settings-for-a-monthly-report).
 
-To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and M/D/YYYY. Blank lines, surrounding header spaces and case differences are accepted. Put column names with internal spaces in backticks inside the formula. Use a decimal point and quote thousands separators in the CSV.
+To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and month-first M/D/YYYY. For day-first Excel dates, format the entire date column as `yyyy-mm-dd` before saving as CSV UTF-8.
 
-Use one row per unit across the two months, with both treatment groups in each month. Use assignment probabilities from the experiment and predictors measured before treatment. List each text predictor with its own `--categorical` option. Every held-out category must appear in both training groups for the models that use it.
+Use the exported column names in the options and formulas. For headers with spaces, use shell quotes around the option value (such as `--id 'Customer ID'`) and backticks inside a single-quoted formula (such as `` --model-a '~ `Prior Orders`' ``). Use a decimal point and quote thousands separators in the CSV.
+
+Use one row per unit across the two months, with both treatment groups in each month. If an observed outcome is pending, wait for it and re-export. Use assignment probabilities from the experiment and predictors measured before treatment. List each text predictor with its own `--categorical` option. Every held-out category must appear in both training groups for the models that use it.
 
 Use the `crm-aipw.csv` created above for the paired comparison.
 

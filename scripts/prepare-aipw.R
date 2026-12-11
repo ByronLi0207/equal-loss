@@ -57,7 +57,9 @@ experiment_months <- function(values, column, lines) {
   dates <- as.Date(ifelse(valid_shape, dates, NA_character_), format = "%Y-%m-%d")
   bad <- which(is.na(dates))[1L]
   if (!is.na(bad)) {
-    csv_error(lines[bad], column, "use a valid date. Use YYYY-MM, YYYY-MM-DD, YYYY/MM/DD or M/D/YYYY")
+    csv_error(lines[bad], column,
+              paste("use a valid date. Use YYYY-MM, YYYY-MM-DD, YYYY/MM/DD or M/D/YYYY (month first).",
+                    "For day-first dates, re-export the column as YYYY-MM-DD."))
   }
   format(dates, "%Y-%m")
 }
@@ -159,7 +161,8 @@ prepare_experiment <- function(input, options) {
   }
   categorical <- tolower(trimws(options$categorical))
   if (any(!categorical %in% predictor_keys)) stop("use --categorical only for columns in a model formula")
-  table <- read_csv_table(input, unique(c(columns, predictor_keys)))
+  required <- trimws(c(raw_columns, predictors))
+  table <- read_csv_table(input, required[!duplicated(c(columns, predictor_keys))])
   idx <- match(columns, table$header)
   fields <- table$data
   lines <- table$lines[-1L]

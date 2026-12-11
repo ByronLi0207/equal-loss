@@ -84,7 +84,10 @@ numeric_column <- function(fields, name, line_numbers, role = name) {
   bad <- which(!grepl(pattern, values, perl = TRUE) | !is.finite(numbers))[1L]
   if (!is.na(bad)) {
     if (toupper(values[bad]) %in% c("", "NA", "N/A", "#N/A", "NULL")) {
-      replacement <- switch(role, y = "the observed outcome", a = "the recorded treatment (0 or 1)",
+      replacement <- switch(role,
+                            y = paste("the observed outcome from the source data.",
+                                      "If the outcome is pending, wait until it is available and re-export."),
+                            a = "the recorded treatment (0 or 1)",
                             q = "a fitted probability strictly between 0 and 1",
                             assignment_probability = "the assignment probability strictly between 0 and 1",
                             predictor = "a numeric predictor", "the fitted outcome")
@@ -225,9 +228,13 @@ read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, 
   unnamed <- !nzchar(header)
   # Base R write.csv() uses an empty quoted header for its leading row names.
   if (trimws(fields[[1L]][1L]) == '""') unnamed[1L] <- FALSE
-  blank <- which(unnamed)[1L]
-  if (!is.na(blank)) csv_error(header_line, blank, "expected a column name")
-  duplicate <- anyDuplicated(header)
+  last_named <- max(c(1L, which(!unnamed)))
+  keep_columns <- seq_len(last_named)
+  blank <- which(unnamed[keep_columns])[1L]
+  if (!is.na(blank)) {
+    csv_error(header_line, blank, "expected a column name. Name the column or remove it from the CSV")
+  }
+  duplicate <- anyDuplicated(header[keep_columns])
   if (duplicate) csv_error(header_line, duplicate, "duplicate column name")
   required_keys <- tolower(required)
   if (!is.null(alternate) && !all(required_keys %in% header) && all(tolower(alternate) %in% header)) {
@@ -237,8 +244,11 @@ read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, 
   missing <- required[match(setdiff(required_keys, header), required_keys)]
   if (length(missing)) {
     problem <- if (length(missing) == 1L) "required column is missing." else "required columns are missing."
+    available <- encodeString(labels[nzchar(labels)], quote = "'")
+    found <- if (length(available)) paste0("Available headers are ", paste(available, collapse = ", "), ".")
     csv_error(header_line, encodeString(missing, quote = "'"),
-              paste(problem, "Add the missing columns or rename existing headers to match."))
+              paste(c(problem, "Add the missing columns or rename existing headers to match.", found),
+                    collapse = " "))
   }
   width <- lengths(fields)
   bad <- which(width != length(header))[1L]
@@ -254,6 +264,18 @@ read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, 
                  header_line, n_rows), call. = FALSE)
   }
   data <- matrix(unlist(fields[-1L], use.names = FALSE), ncol = length(header), byrow = TRUE)
+  if (last_named < length(header)) {
+    for (column in seq.int(last_named + 1L, length(header))) {
+      populated <- which(nzchar(field_values(data[, column], preserve_quoted_spaces = TRUE)))[1L]
+      if (!is.na(populated)) {
+        csv_error(line_numbers[populated + 1L], column,
+                  "value under a blank header. Name the column or remove it from the CSV")
+      }
+    }
+    data <- data[, keep_columns, drop = FALSE]
+    header <- header[keep_columns]
+    labels <- labels[keep_columns]
+  }
   list(data = data, header = header, labels = labels, lines = line_numbers, settings = settings)
 }
 
