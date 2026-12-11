@@ -45,9 +45,27 @@ For this plain prediction CSV, keep the preparation command and outcome unit for
 
 To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and M/D/YYYY by default. Set `--date-order dmy` to read year-last slash dates as D/M/YYYY, even when both interpretations give valid dates.
 
+An ISO timestamp such as `2026-11-01T00:05:00.125+02:00` uses the calendar date written in the export, so this row belongs to November. Use `YYYY-MM-DDTHH:MM:SS` with seconds from `00` through `59`, optional fractional seconds, and a `Z` or signed `HH:MM` offset.
+
 Use the exported column names in the options and formulas. For headers with spaces, use shell quotes around the option value (such as `--id 'Customer ID'`) and backticks inside a single-quoted formula (such as `` --model-a '~ `Prior Orders`' ``). When a name has no exact match after case and space trimming, a single variant using horizontal whitespace (including tabs and non-breaking spaces), underscores or hyphens is accepted. Unused columns are ignored.
 
 Use one row per unit across the two months, with both treatment groups in each month. If an observed outcome is pending, wait for it and re-export. Use assignment probabilities from the experiment and predictors measured before treatment. List each text predictor with its own `--categorical` option. Every held-out category must appear in both training groups for the models that use it.
+
+For semicolon-separated experiment exports, `--input-format csv2` reads ungrouped decimal-comma numbers, including probabilities such as `37,5%`. Its output is a standard comma-separated prediction CSV with decimal points, ready for `--report`.
+
+```sh
+mkdir -p .work
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/meter-response.csv \
+  --input-format csv2 --output .work/meter-predictions.csv --id 'Meter ID' \
+  --date 'Assignment Month' --treatment 'Reminder Assigned' --probability 'Assignment Chance' \
+  --outcome 'Peak kWh' --train 2026-10 --holdout 2026-11 --model-a '~ `Prior peak kWh`' \
+  --model-b '~ `Prior peak kWh` + `Prior off-peak kWh`'
+```
+
+```text
+Prepared predictions for 24 held-out rows using 24 training rows.
+Wrote .work/meter-predictions.csv.
+```
 
 Use the `crm-aipw.csv` created above for the paired comparison.
 
@@ -75,6 +93,22 @@ Prepared predictions for 24 held-out rows using 24 training rows.
 Wrote .work/advising-predictions.csv.
 ```
 
+In the [synthetic activation export](../examples/activation-timestamps.csv), the November holdout starts with session `00009200` and includes `00009201`, which was assigned late on the last day of the month.
+
+```sh
+mkdir -p .work
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/activation-timestamps.csv \
+  --output .work/activation-predictions.csv --id 'Session ID' --date 'Assigned At' \
+  --treatment 'Setup Guide' --probability 'Guide Chance' --outcome 'Setup Minutes' \
+  --train 2026-10 --holdout 2026-11 --model-a '~ `Prior Sessions`' \
+  --model-b '~ `Prior Sessions` + `Prior Help Views`'
+```
+
+```text
+Prepared predictions for 24 held-out rows using 24 training rows.
+Wrote .work/activation-predictions.csv.
+```
+
 To see all preparation options, run the preparation help command.
 
 ```sh
@@ -87,16 +121,18 @@ Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>
        --treatment <column> --probability <column> --outcome <column>
        (--date <column> --train <YYYY-MM> --holdout <YYYY-MM> [--date-order mdy|dmy] | --folds <K>)
        --model-a '~ predictor' --model-b '~ predictor + another'
-       [--categorical <column>]
+       [--categorical <column>] [--input-format csv2]
        [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>
         [--tolerance <difference>] [--run-record <settings.csv>]]
 
 Fit each formula separately in the control and treated training rows.
 Write a CSV of held-out predictions with the original IDs.
 For month splits, year-last slash dates are month first unless you set --date-order dmy.
+Timestamps with Z or a signed UTC offset use the calendar date written in the source.
 With --folds, hold out each fold once and use all rows in the CSV.
 Use the recorded assignment probabilities between 0 and 1.
 Predictors are numeric unless listed with --categorical (repeat as needed).
+Use --input-format csv2 for semicolon-separated experiments with decimal commas.
 In month mode, set the campaign ID, snapshot date and unit together to save report settings.
 Use --run-record to save settings separately and start the predictions CSV with its header.
 ```
@@ -288,7 +324,7 @@ Rscript --vanilla scripts/compare-aipw.R --report .work/winback-predictions.csv 
   --run-record .work/winback-run.csv --output .work/winback-report.md
 
 Rscript --vanilla scripts/compare-aipw.R --scores .work/winback-predictions.csv \
-  --output .work/winback-scores.csv
+  --run-record .work/winback-run.csv --output .work/winback-scores.csv
 ```
 
 ```text
@@ -325,6 +361,25 @@ predictions <- read.csv(text = rows, encoding = "UTF-8", check.names = FALSE,
 The score CSV has the original ID, `score_a`, `score_b` and `score_a_minus_b`. All three scores use the outcome unit. Join by `loyalty_id` to look up a member. Sort by the absolute value of `score_a_minus_b` to find the largest row differences. The paired estimate is the average of that column.
 
 `--scores` uses the only named column outside the prediction fields as the ID. It can also read the ID name from settings saved inside the CSV. If your file has several extra columns, use `--id loyalty_id` with your ID column name.
+
+For a lot-level audit, `--scores --run-record` checks the prediction file against the record and uses the saved ID column. Keep the checked score export with the report generated from the same pair.
+
+```sh
+mkdir -p .work
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/line-inspection.csv \
+  --output .work/inspection-predictions.csv --run-record .work/inspection-run.csv \
+  --id 'Lot ID' --date Month --treatment 'Second Review' --probability 'Review Probability' \
+  --outcome 'Review Minutes' --train 2026-10 --holdout 2026-11 --model-a '~ `Prior Lot Size`' \
+  --model-b '~ `Prior Lot Size` + `Prior Rejects`' --campaign-id PACK-LINE-REVIEW \
+  --snapshot-date 2026-12-07 --unit 'minutes per lot' --tolerance 1
+Rscript --vanilla scripts/compare-aipw.R --scores .work/inspection-predictions.csv \
+  --run-record .work/inspection-run.csv --output .work/inspection-scores.csv
+```
+
+```text
+Exported AIPW scores for 24 rows.
+Wrote .work/inspection-scores.csv.
+```
 
 ## Summarize several campaigns
 
@@ -523,7 +578,7 @@ Rscript --vanilla scripts/compare-aipw.R --help
 Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>
        Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>
        Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv> [options]
-       Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv> --output <scores.csv> [--id <column>] [--input-format csv2]
+       Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv> --output <scores.csv> [--id <column>] [--run-record <settings.csv> | --input-format csv2]
        Rscript --vanilla scripts/compare-aipw.R --batch <list.csv> --output <file> [--format csv|markdown]
 
 Compare two outcome models using predictions on the same held-out observations.

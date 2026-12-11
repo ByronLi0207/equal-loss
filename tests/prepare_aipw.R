@@ -172,6 +172,35 @@ test_prepare_aipw <- function() {
   write_excel(advising[1:2])
   reject_order(c(advising_args, day_first_option), "expected at least two data rows, found 1")
 
+  timestamps <- rows
+  timestamps[1L] <- paste0("\ufeff", sub("MONTH", "Assigned At", timestamps[1L], fixed = TRUE))
+  timestamps[2L] <- sub("2026-10", "2026-10-01T00:05:00.125+02:00", timestamps[2L], fixed = TRUE)
+  timestamps[3L] <- sub("10/2/2026", "2026-10-02t08:15:00z", timestamps[3L], fixed = TRUE)
+  timestamps[9L] <- sub("2026/11/2", "2026-11-01T00:05:00+02:00", timestamps[9L], fixed = TRUE)
+  timestamps[10L] <- sub("2026-11-03", "2026-11-30T23:58:59-05:00", timestamps[10L], fixed = TRUE)
+  timestamps[11L] <- sub("2026-12", "2026-12-01T00:04:00+02:00", timestamps[11L], fixed = TRUE)
+  timestamps[nzchar(timestamps)] <- paste0(timestamps[nzchar(timestamps)], ",bad")
+  timestamps[1L] <- sub(",bad$", ",Assigned_At", timestamps[1L])
+  timestamp_args <- args
+  timestamp_args[match("--date", args) + 1L] <- "Assigned At"
+  write_excel(timestamps)
+  timestamp_run <- run(timestamp_args)
+  if (timestamp_run$status != 0L) {
+    stop("offset timestamps should keep the written month: ", timestamp_run$stderr)
+  }
+  stopifnot(!length(timestamp_run$stderr), identical(readLines(output, encoding = "UTF-8"), saved))
+  for (value in c("2026-11-31T00:01:00Z", "2026-11-01T24:00:00Z", "2026-11-01T00:05:60Z",
+                  "2026-11-01T00:05:00+02:60", "2026-11-01T00:05:00", "")) {
+    malformed <- timestamps
+    malformed[9L] <- sub("2026-11-01T00:05:00+02:00", value, malformed[9L], fixed = TRUE)
+    reject(malformed, 9L, "Assigned At", "use a valid date", timestamp_args)
+  }
+  ambiguous_time <- timestamp_args
+  ambiguous_time[match("--date", timestamp_args) + 1L] <- "assigned-at"
+  reject(timestamps, 1L, "assigned-at", "matches more than one header", ambiguous_time)
+  write_excel(timestamps[1:2])
+  reject_order(timestamp_args, "expected at least two data rows, found 1")
+
   populated_tail <- excel
   populated_tail[9L] <- paste0(populated_tail[9L], "keep this")
   write_excel(populated_tail)

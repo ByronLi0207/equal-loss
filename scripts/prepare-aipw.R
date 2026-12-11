@@ -8,15 +8,17 @@ prepare_help <- function() {
       "       --treatment <column> --probability <column> --outcome <column>",
       "       (--date <column> --train <YYYY-MM> --holdout <YYYY-MM> [--date-order mdy|dmy] | --folds <K>)",
       "       --model-a '~ predictor' --model-b '~ predictor + another'",
-       "       [--categorical <column>]",
+       "       [--categorical <column>] [--input-format csv2]",
        "       [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>",
        "        [--tolerance <difference>] [--run-record <settings.csv>]]", "",
       "Fit each formula separately in the control and treated training rows.",
       "Write a CSV of held-out predictions with the original IDs.",
       "For month splits, year-last slash dates are month first unless you set --date-order dmy.",
+      "Timestamps with Z or a signed UTC offset use the calendar date written in the source.",
       "With --folds, hold out each fold once and use all rows in the CSV.",
       "Use the recorded assignment probabilities between 0 and 1.",
       "Predictors are numeric unless listed with --categorical (repeat as needed).",
+      "Use --input-format csv2 for semicolon-separated experiments with decimal commas.",
        "In month mode, set the campaign ID, snapshot date and unit together to save report settings.",
        "Use --run-record to save settings separately and start the predictions CSV with its header.",
       sep = "\n")
@@ -27,7 +29,7 @@ parse_prepare_options <- function(args) {
   keys <- args[seq_along(args) %% 2L == 1L]
   values <- args[seq_along(args) %% 2L == 0L]
   record_options <- c("campaign-id", "snapshot-date", "unit", "tolerance")
-  allowed <- paste0("--", c(prepare_options, "date-order", "folds", "categorical", "format",
+  allowed <- paste0("--", c(prepare_options, "date-order", "folds", "categorical", "format", "input-format",
                            record_options, "run-record"))
   bad <- which(!keys %in% allowed | startsWith(values, "--") | !nzchar(trimws(values)))[1L]
   if (!is.na(bad)) stop("check option ", keys[bad], " and its value. See --prepare --help")
@@ -43,6 +45,9 @@ parse_prepare_options <- function(args) {
     stop("put each formula on one line")
   }
   if (!is.null(options$format) && options$format != "csv") stop("set --format to csv")
+  if (!is.null(options$`input-format`) && options$`input-format` != "csv2") {
+    stop("use csv2 for --input-format")
+  }
   saved_record <- intersect(c(setdiff(record_options, "unit"), "run-record"), keys)
   if (is.null(options$folds)) {
     validate_months(options$train, options$holdout)
@@ -71,7 +76,12 @@ parse_prepare_options <- function(args) {
 year_last_slash_date <- "^([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})$"
 
 experiment_months <- function(values, column, lines, day_first = FALSE) {
-  dates <- sub("^([0-9]{4}-[0-9]{2})$", "\\1-01", values)
+  hour_minute <- "(?:[01][0-9]|2[0-3]):[0-5][0-9]"
+  timestamp <- paste0("^([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]", hour_minute,
+                      ":[0-5][0-9](?:\\.[0-9]+)?(?:[Zz]|[+-]", hour_minute, ")$")
+  # Keep the source's calendar date for reporting by local assignment month.
+  dates <- sub(timestamp, "\\1", values, perl = TRUE)
+  dates <- sub("^([0-9]{4}-[0-9]{2})$", "\\1-01", dates)
   dates <- sub("^([0-9]{4})/([0-9]{1,2})/([0-9]{1,2})$", "\\1-\\2-\\3", dates)
   year_month_day <- if (day_first) "\\3-\\2-\\1" else "\\3-\\1-\\2"
   dates <- sub(year_last_slash_date, year_month_day, dates)
@@ -84,7 +94,8 @@ experiment_months <- function(values, column, lines, day_first = FALSE) {
     } else {
       "M/D/YYYY (month first). For day-first dates, re-export the column as YYYY-MM-DD."
     }
-    csv_error(lines[bad], column, paste("use a valid date. Use YYYY-MM, YYYY-MM-DD, YYYY/MM/DD or", fix))
+    csv_error(lines[bad], column, paste("use a valid date. Use YYYY-MM, YYYY-MM-DD, YYYY/MM/DD or", fix,
+                                       "For timestamps, use YYYY-MM-DDTHH:MM:SS with Z or a signed HH:MM offset."))
   }
   format(dates, "%Y-%m")
 }
@@ -264,6 +275,7 @@ write_experiment <- function(result, path, input, settings = NULL, run_record = 
 
 prepare_experiment <- function(input, options) {
   crossfit <- !is.null(options$folds)
+  csv2 <- identical(options$`input-format`, "csv2")
   roles <- c("id", if (!crossfit) "date", "treatment", "probability", "outcome")
   raw_columns <- unlist(options[roles])
   formulas <- Map(prepare_formula, options[c("model-a", "model-b")], c("a", "b"))
@@ -273,7 +285,8 @@ prepare_experiment <- function(input, options) {
   if (any(predictor_keys %in% c(tolower(trimws(raw_columns)), ".", ".experiment_outcome"))) {
     stop("list the pre-treatment predictors in each formula. Leave out the ID, date, treatment, probability and outcome")
   }
-  table <- read_csv_table(input, character(), min_rows = if (crossfit) 1L else 2L)
+  table <- read_csv_table(input, character(), min_rows = if (crossfit) 1L else 2L,
+                          delimiter = if (csv2) ";" else ",")
   selected <- prepare_column_indices(table, c(raw_columns, predictors))
   idx <- setNames(head(selected, length(raw_columns)), roles)
   predictor_indices <- tail(selected, length(predictors))
@@ -306,12 +319,14 @@ prepare_experiment <- function(input, options) {
     csv_error(lines[duplicate], label(id_column), paste("use a unique ID", scope))
   }
   treatment_column <- idx[["treatment"]]
-  treatment <- numeric_column(fields[, treatment_column], table$labels[treatment_column], lines, role = "a")
+  treatment <- numeric_column(fields[, treatment_column], table$labels[treatment_column], lines,
+                              role = "a", decimal_comma = csv2)
   probability_column <- idx[["probability"]]
   q <- numeric_column(fields[, probability_column], table$labels[probability_column], lines,
-                      role = "assignment_probability")
+                      role = "assignment_probability", decimal_comma = csv2)
   outcome_column <- idx[["outcome"]]
-  y <- numeric_column(fields[, outcome_column], table$labels[outcome_column], lines, role = "y")
+  y <- numeric_column(fields[, outcome_column], table$labels[outcome_column], lines,
+                      role = "y", decimal_comma = csv2)
   if (crossfit) {
     assignment <- experiment_folds(treatment, options$folds, table$lines[1L], label(treatment_column))
     evaluation <- seq_along(ids)
@@ -331,7 +346,7 @@ prepare_experiment <- function(input, options) {
   data <- setNames(lapply(seq_along(predictors), function(i) {
     field <- fields[, predictor_indices[i]]
     if (!predictor_indices[i] %in% categorical) {
-      return(numeric_column(field, labels[i], lines, role = "predictor"))
+      return(numeric_column(field, labels[i], lines, role = "predictor", decimal_comma = csv2))
     }
     value <- field_values(field)
     missing <- which(!nzchar(value))[1L]

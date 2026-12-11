@@ -169,6 +169,34 @@ test_monthly_handoff <- function() {
               max(abs(exported$score_b - c(13 / 3, 4921, -3, -1))) < 1e-9 &&
               max(abs(exported$score_a_minus_b - scores)) < 1e-9)
   saved_scores <- bytes(score_file)
+  verified_scores <- c(score_args, "--run-record", record)
+  verified <- run(verified_scores)
+  if (verified$status != 0L) {
+    stop("exporting row scores from a verified prediction and run record failed: ", verified$stderr)
+  }
+  stopifnot(identical(verified, result), identical(bytes(score_file), saved_scores),
+            run(c(verified_scores, "--id", " LOYALTY ID "))$status == 0L,
+            identical(bytes(score_file), saved_scores))
+  conflicting <- run(c(verified_scores, "--id", "Other key"))
+  stopifnot(conflicting$status == 1L, !length(conflicting$stdout),
+            grepl("--id conflicts with the saved ID column", conflicting$stderr, fixed = TRUE),
+            identical(bytes(score_file), saved_scores))
+  stale <- readLines(predictions, encoding = "UTF-8")
+  stale[2L] <- sub(",14,", ",15,", stale[2L], fixed = TRUE)
+  write_utf8(stale, plain)
+  stopifnot(run(c("--scores", plain, "--output", score_file))$status == 0L,
+            !identical(bytes(score_file), saved_scores))
+  writeBin(saved_scores, score_file)
+  mismatched <- verified_scores
+  mismatched[2L] <- plain
+  failure <- run(mismatched)
+  stopifnot(failure$status == 1L, !length(failure$stdout),
+            grepl("prediction CSV does not match the run record", failure$stderr, fixed = TRUE),
+            identical(bytes(score_file), saved_scores),
+            run(with_option(verified_scores, "--output", record))$status == 1L,
+            identical(bytes(record), saved_record),
+            run(c(verified_scores, "--input-format", "csv2"))$status == 1L,
+            identical(bytes(score_file), saved_scores))
   legacy_scores <- score_args
   legacy_scores[2L] <- annotated
   stopifnot(run(legacy_scores)$status == 0L, identical(bytes(score_file), saved_scores))
@@ -176,6 +204,21 @@ test_monthly_handoff <- function() {
             identical(bytes(predictions), saved_predictions))
 
   prediction_lines <- readLines(predictions, encoding = "UTF-8")
+  repacked_record <- tempfile(tmpdir = ".work", fileext = ".csv")
+  on.exit(unlink(repacked_record), add = TRUE)
+  write_crlf <- function(lines, path) {
+    writeBin(charToRaw(enc2utf8(paste0(paste(lines, collapse = "\r\n"), "\r\n"))), path)
+  }
+  write_crlf(paste0(prediction_lines, c(",Loyalty_ID", ",K1", ",K2", ",K3", ",K4")), plain)
+  record_lines <- readLines(record, encoding = "UTF-8")
+  checksum_row <- startsWith(record_lines, '"Prediction checksum",')
+  record_lines[checksum_row] <- sprintf('"Prediction checksum","%s"', tools::md5sum(plain))
+  write_crlf(record_lines, repacked_record)
+  repacked <- with_option(verified_scores, "--run-record", repacked_record)
+  repacked[2L] <- plain
+  stopifnot("verified scores use the exact saved ID with a competing header and CRLF" =
+              run(repacked)$status == 0L && identical(bytes(score_file), saved_scores))
+
   write_utf8(paste0(prediction_lines, c(",Other key", ",K1", ",K2", ",K3", ",K4")), plain)
   ambiguous <- score_args
   ambiguous[2L] <- plain

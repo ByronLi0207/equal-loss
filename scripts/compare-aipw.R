@@ -378,6 +378,13 @@ read_predictions <- function(path, run = NULL, scores = FALSE, id = NULL, csv2 =
   attr(predictions, "run_settings") <- table$settings
   if (scores) {
     candidates <- setdiff(which(nzchar(table$header)), columns)
+    if (!is.null(run)) {
+      recorded_id <- run[["id"]]
+      if (!is.null(id) && tolower(trimws(id)) != tolower(trimws(recorded_id))) {
+        stop("--id conflicts with the saved ID column. Omit --id to use the run record")
+      }
+      id <- recorded_id
+    }
     if (is.null(id)) id <- table$settings$id
     if (is.null(id) && length(candidates) != 1L) {
       csv_error(line_numbers[1L], "'ID'", "supply --id with the name of the original ID column")
@@ -699,11 +706,12 @@ parse_prediction_output_options <- function(args, mode, allowed) {
 }
 
 score_usage <- paste("       Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv>",
-                     "--output <scores.csv> [--id <column>] [--input-format csv2]")
+                     "--output <scores.csv> [--id <column>] [--run-record <settings.csv> | --input-format csv2]")
 
 write_scores <- function(input, options, data) {
   path <- options$output
   check_output_path(path, input)
+  if (!is.null(options$`run-record`)) check_output_path(path, options$`run-record`)
   ids <- attr(data, "ids")
   a <- comparison_scores(data, "a")
   b <- comparison_scores(data, "b")
@@ -758,7 +766,7 @@ scores <- identical(head(args, 1L), "--scores")
 diagnostics <- details <- FALSE
 if (report || scores) {
   mode <- args[1L]
-  if (report) source(file.path(script_root(), "scripts", "report-aipw.R"))
+  source(file.path(script_root(), "scripts", "report-aipw.R"))
   args <- args[-1L]
   if (identical(args, "--help")) {
     if (report) {
@@ -767,6 +775,7 @@ if (report || scores) {
       cat(sub("^ +", "Usage: ", score_usage), "",
           "Write the original ID and each row's AIPW scores in outcome units.",
           "Use --id to select the ID when the CSV has extra columns.",
+          "Use --run-record to verify the original prediction CSV and use the saved ID column.",
           "Use --input-format csv2 for plain semicolon-separated predictions with decimal commas.",
           sep = "\n")
     }
@@ -790,14 +799,17 @@ if (report || scores) {
 tryCatch({
   report_options <- if (report) parse_report_options(args[-1L])
   score_options <- if (scores) {
-    parse_prediction_output_options(args[-1L], "--scores", c("--output", "--id", "--input-format"))
+    parse_prediction_output_options(args[-1L], "--scores",
+                                    c("--output", "--id", "--input-format", "--run-record"))
   }
-  input_format <- if (scores) score_options$`input-format` else report_options$`input-format`
+  prediction_options <- if (scores) score_options else report_options
+  input_format <- prediction_options$`input-format`
+  run_record <- prediction_options$`run-record`
   if (!is.null(input_format) && input_format != "csv2") stop("use csv2 for --input-format")
-  if (!is.null(input_format) && !is.null(report_options$`run-record`)) {
+  if (!is.null(input_format) && !is.null(run_record)) {
     stop("omit --input-format when using --run-record")
   }
-  run <- if (!is.null(report_options$`run-record`)) read_run_record(report_options$`run-record`)
+  run <- if (!is.null(run_record)) read_run_record(run_record)
   source(file.path(script_root(), "R", "fixed.R"))
   data <- read_predictions(args[1L], run, scores, score_options$id, csv2 = identical(input_format, "csv2"))
   if (scores) {
