@@ -36,8 +36,8 @@ Compared 8 rows (4 control, 4 treated).
 See README.md for when to use these intervals. Use --details for the full CSV output.
 ```
 
-The synthetic data record customer spend in dollars. Both models have equal
-prediction error and different effect estimates. Model B's interval includes zero.
+With correct treatment assignment probabilities and predictions on data held out from training, A minus B averages to zero across samples. Compare the models' interval widths to judge precision.
+This eight-row example uses synthetic spending data in dollars to show the output format. In small samples, [the intervals can cover the true effect less than 95% of the time](docs/usage.md#interpret-the-intervals).
 
 ## More commands
 

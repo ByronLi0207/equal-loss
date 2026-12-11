@@ -337,6 +337,17 @@ test_compare_aipw <- function() {
             any(grepl("prediction error.*2087\\.5", summary$stdout)),
             any(grepl("nominal 95% intervals", summary$stdout, ignore.case = TRUE)),
             any(grepl("--details", summary$stdout, fixed = TRUE)))
+
+  readme <- readLines("../../../README.md", encoding = "UTF-8")
+  example_end <- match(tail(summary$stdout, 1L), readme)
+  next_section <- match("## More commands", readme)
+  example_note <- readme[seq.int(example_end + 1L, next_section - 1L)]
+  usage <- readLines("../../../docs/usage.md", encoding = "UTF-8")
+  stopifnot("README example explains A minus B and links to small-sample interval guidance" =
+              any(grepl("A minus B", example_note, fixed = TRUE)) &&
+              any(grepl("less than 95% of the time](docs/usage.md#interpret-the-intervals)",
+                        example_note, fixed = TRUE)) &&
+              "## Interpret the intervals" %in% usage)
 }
 
 test_compare_aipw()
