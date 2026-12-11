@@ -5,20 +5,29 @@ report_help <- function() {
       "Use --run-record for the settings saved in a separate file during --prepare.",
       "If the prediction CSV contains settings, the report uses them directly.",
       "Without saved settings, supply --unit, --train, --holdout, --model-a and --model-b.",
+      "For external predictions, supply --unit, --holdout, --holdout-method, --model-a-version and --model-b-version. Optionally set --train.",
       "Set --tolerance in outcome units to judge the paired interval against a symmetric range.",
       "The report lists any groups with concentrated weights below the table.",
       sep = "\n")
 }
 
 report_settings <- c("unit", "train", "holdout", "model-a", "model-b")
+report_provenance <- c("holdout-method", "model-a-version", "model-b-version")
 
 parse_report_options <- function(args) {
-  allowed <- paste0("--", c("output", report_settings, "tolerance", "run-record"))
+  allowed <- paste0("--", c("output", report_settings, report_provenance, "tolerance", "run-record"))
   options <- parse_prediction_output_options(args, "--report", allowed)
   if (any(grepl("[\r\n]", options[setdiff(names(options), c("output", "run-record"))]))) {
     stop("put each report setting on one line")
   }
   if (!is.null(options$tolerance) && is.na(read_tolerance(options$tolerance))) stop(tolerance_fix)
+  options$external <- any(report_provenance %in% names(options))
+  if (options$external) {
+    conflicts <- intersect(c("run-record", "model-a", "model-b"), names(options))
+    if (length(conflicts)) {
+      stop("omit --", conflicts[1L], " when supplying external prediction provenance")
+    }
+  }
   options
 }
 
@@ -43,6 +52,19 @@ read_run_record <- function(path) {
 }
 
 apply_report_settings <- function(options, settings) {
+  if (options$external) {
+    if (!is.null(settings)) {
+      stop("the CSV contains saved settings. Omit the external prediction options")
+    }
+    missing <- setdiff(c("unit", "holdout", report_provenance), names(options))
+    if (length(missing)) stop("supply --", missing[1L], ". See --report --help")
+    if (!grepl(month_pattern, options$holdout)) stop("use YYYY-MM for --holdout")
+    if (!is.null(options$train) &&
+        (!grepl(month_pattern, options$train) || options$train > options$holdout)) {
+      stop("use YYYY-MM for --train, with training in or before the holdout month")
+    }
+    return(options)
+  }
   if (is.null(settings)) {
     missing <- setdiff(report_settings, names(options))
     if (length(missing)) stop("supply --", missing[1L], ". See --report --help")
@@ -66,13 +88,21 @@ apply_report_settings <- function(options, settings) {
   options
 }
 
-paired_tolerance_note <- function(paired, tolerance) {
-  if (is.null(tolerance)) return(NULL)
+paired_tolerance_decision <- function(paired, tolerance) {
+  if (is.null(tolerance)) return("No tolerance set")
   lower <- paired[["delta_ci_lower"]]
   upper <- paired[["delta_ci_upper"]]
-  if (lower >= -tolerance && upper <= tolerance) return("The paired interval is within the tolerance.")
-  if (upper < -tolerance || lower > tolerance) return("The paired interval is entirely outside the tolerance.")
-  "The paired interval crosses a tolerance boundary."
+  if (lower >= -tolerance && upper <= tolerance) return("Within tolerance")
+  if (upper < -tolerance || lower > tolerance) return("Outside tolerance")
+  "Crosses tolerance boundary"
+}
+
+paired_tolerance_note <- function(paired, tolerance) {
+  switch(paired_tolerance_decision(paired, tolerance),
+         "No tolerance set" = NULL,
+         "Within tolerance" = "The paired interval is within the tolerance.",
+         "Outside tolerance" = "The paired interval is entirely outside the tolerance.",
+         "Crosses tolerance boundary" = "The paired interval crosses a tolerance boundary.")
 }
 
 markdown_code <- function(value) {
@@ -120,26 +150,34 @@ write_model_report <- function(input, options, comparisons, paired, arms, weight
     lower <- if (read_tolerance(value) == 0) value else paste0("-", value)
     tolerance_range <- paste0("- Tolerance range: [", lower, ", ", value, "]")
   }
+  model_context <- if (options$external) {
+    c(paste("- Holdout method:", markdown_code(options$`holdout-method`)),
+      paste("- Model A version:", markdown_code(options$`model-a-version`)),
+      paste("- Model B version:", markdown_code(options$`model-b-version`)))
+  } else {
+    c(paste("- Model A formula:", markdown_code(options$`model-a`)),
+      paste("- Model B formula:", markdown_code(options$`model-b`)))
+  }
+  conclusion_first <- separate_record || options$external
   lines <- c(
     "# Held-out model comparison", "",
-    if (separate_record) c(paired_conclusion(paired, tolerance_note), ""),
+    if (conclusion_first) c(paired_conclusion(paired, tolerance_note), ""),
     paste0("- Prediction file: ", markdown_code(gsub("[\r\n]", " ", basename(input)))),
     run_context,
     paste0("- Outcome unit: ", markdown_code(options$unit),
            ". Mean squared prediction error uses squared outcome units."),
-    paste("- Training month:", options$train),
+    if (!is.null(options$train)) paste("- Training month:", options$train),
     paste("- Holdout month:", options$holdout),
     sprintf("- Holdout rows: %d (%d control, %d treated)",
             paired["n"], arms$control["n"], arms$treated["n"]),
-    paste("- Model A formula:", markdown_code(options$`model-a`)),
-    paste("- Model B formula:", markdown_code(options$`model-b`)),
+    model_context,
     tolerance_range, "",
     "| Model | Estimated effect | Nominal 95% Wald interval | Mean squared prediction error |",
     "| --- | ---: | ---: | ---: |",
     model_row("A", comparisons[, "a"]), model_row("B", comparisons[, "b"]),
     sprintf("| A minus B | %.6g | %s | N/A |", paired["delta_ate"], paired_interval)
   )
-  if (!separate_record && !is.null(tolerance_note)) lines <- c(lines, "", tolerance_note)
+  if (!conclusion_first && !is.null(tolerance_note)) lines <- c(lines, "", tolerance_note)
   if (length(weight_warnings)) {
     lines <- c(lines, "", paste0("Concentrated weights in ", paste(weight_warnings, collapse = ", "),
                                  ". Check fitted probabilities and treatment overlap."))

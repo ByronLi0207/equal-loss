@@ -186,7 +186,8 @@ read_run_settings <- function(lines, numbers, sidecar = FALSE) {
   settings
 }
 
-read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, checksum = NULL) {
+read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, checksum = NULL,
+                           min_rows = 2L) {
   lines <- read_csv_lines(path, checksum)
   line_numbers <- which(nzchar(trimws(lines)))
   if (!length(line_numbers)) csv_error(1L, 1L, "expected a CSV header")
@@ -246,7 +247,8 @@ read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, 
               sprintf("expected %d fields, found %d", length(header), width[bad]))
   }
   n_rows <- length(fields) - 1L
-  if (n_rows < 2L) {
+  if (n_rows < min_rows) {
+    if (min_rows == 1L) csv_error(header_line + 1L, 1L, "add a data row below the header")
     stop(sprintf(paste("header at line %d: expected at least two data rows, found %d.",
                        "Add data rows below the header."),
                  header_line, n_rows), call. = FALSE)
@@ -595,8 +597,9 @@ if (identical(head(args, 1L), "--prepare")) {
 usage <- "Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>"
 diagnostics_usage <- "       Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>"
 report_usage <- "       Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv> [options]"
+batch_usage <- "       Rscript --vanilla scripts/compare-aipw.R --batch <list.csv> --output <file> [--format csv|markdown]"
 if (identical(args, "--help")) {
-  cat(usage, diagnostics_usage, report_usage, score_usage, "",
+  cat(usage, diagnostics_usage, report_usage, score_usage, batch_usage, "",
       "Compare two outcome models using predictions on the same held-out observations.",
       "The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.",
       'Use a period as the decimal mark. A quoted "1,240" is read as 1240.',
@@ -605,12 +608,18 @@ if (identical(args, "--help")) {
       "Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.",
       "Add --details for one CSV row with the paired result and both groups' weight diagnostics.",
       "Use --report --help for a three-row Markdown report with the experiment settings.",
+      "Use --batch --help to summarize a list of predictions and run records.",
       sprintf("Comparisons warn on stderr if one row carries more than %.0f%% of its group's weight",
               100 * weight_share_limit),
       sprintf("or if a group's weight effective sample size is below %.0f%% of its row count.",
               100 * weight_ess_fraction_limit),
       sep = "\n")
   quit(save = "no", status = 0L)
+}
+if (identical(head(args, 1L), "--batch")) {
+  source(file.path(script_root(), "scripts", "report-aipw.R"))
+  source(file.path(script_root(), "scripts", "batch-aipw.R"))
+  quit(save = "no", status = batch_command(args[-1L]))
 }
 report <- identical(head(args, 1L), "--report")
 scores <- identical(head(args, 1L), "--scores")

@@ -147,6 +147,7 @@ Write one Markdown table for model A, model B and their paired difference.
 Use --run-record for the settings saved in a separate file during --prepare.
 If the prediction CSV contains settings, the report uses them directly.
 Without saved settings, supply --unit, --train, --holdout, --model-a and --model-b.
+For external predictions, supply --unit, --holdout, --holdout-method, --model-a-version and --model-b-version. Optionally set --train.
 Set --tolerance in outcome units to judge the paired interval against a symmetric range.
 The report lists any groups with concentrated weights below the table.
 ```
@@ -281,6 +282,72 @@ The score CSV has the original ID, `score_a`, `score_b` and `score_a_minus_b`. A
 
 `--scores` uses the only named column outside the prediction fields as the ID. It can also read the ID name from settings saved inside the CSV. If your file has several extra columns, use `--id loyalty_id` with your ID column name.
 
+## Summarize several campaigns
+
+The BC, AB and ON winback exports are synthetic CRM data. Each has 48 October training rows and 48 November holdout rows. The outcome is 30-day net margin after coupon cost, in CAD per member. Model B adds app sessions from before assignment.
+
+Prepare the campaign files once. The [campaign list](../examples/winback-batch.csv) has the columns `prediction_csv` and `run_record`. Relative paths start in the folder that holds the list. Keep each prediction file with its original run record so the checksum can verify the pair.
+
+```sh
+mkdir -p .work
+model_a='~ prior_margin_30d_cad + prior_orders_30d + crm_channel'
+model_b="$model_a + app_sessions_30d"
+for region in bc ab on; do
+  campaign=$(printf '%s' "$region" | tr '[:lower:]' '[:upper:]')
+  Rscript --vanilla scripts/compare-aipw.R --prepare "examples/winback-$region.csv" \
+    --output ".work/$region-pred.csv" --run-record ".work/$region-run.csv" \
+    --id member_id --date assignment_date --treatment winback_assigned \
+    --probability assignment_probability --outcome margin_30d_cad --categorical crm_channel \
+    --train 2026-10 --holdout 2026-11 --model-a "$model_a" --model-b "$model_b" \
+    --campaign-id "WINBACK-$campaign-NOV" --snapshot-date 2026-12-31 \
+    --unit 'CAD per member' --tolerance 0.50 || break
+done
+```
+
+Run the summary using the saved pairs.
+
+```sh
+Rscript --vanilla scripts/compare-aipw.R --batch examples/winback-batch.csv \
+  --output .work/management-summary.csv
+```
+
+```text
+Compared 3 campaigns (1 within tolerance, 1 outside tolerance, 1 crossing a tolerance boundary).
+Wrote .work/management-summary.csv.
+```
+
+The UTF-8 CSV starts with these lines.
+
+```csv
+"Campaign ID","Holdout month","Outcome unit","Holdout rows","Model A effect","Model B effect","A minus B","95% interval lower","95% interval upper","Tolerance","Tolerance decision"
+"WINBACK-BC-NOV","2026-11","CAD per member",48,5.5905586135869516,5.6810396945862411,-0.0904810809992886,-0.19959519473648851,0.018633032737911309,"0.50","Within tolerance"
+```
+
+The CSV keeps list order and has one row per campaign and holdout month. The interval is the paired nominal 95% Wald interval. A tolerance of 0.50 gives a range of −0.50 to 0.50 in the outcome unit. A run record without a tolerance gets `No tolerance set`. In Excel, import `Campaign ID` as text to preserve leading zeros.
+
+For a Markdown handoff, use `--format markdown` and a `.md` output path in the same command. Settings shared by all rows appear above the table.
+
+## Report predictions made outside equal-loss
+
+The [synthetic ON fold predictions](../examples/winback-on-folds.csv) use the same 48 November members from the batch example. Within each treatment arm, rows alternate between two folds. Each member's predictions come from models trained on the other fold. The CSV retains `member_id` and the [required prediction columns](#compare-two-outcome-models-from-a-csv).
+
+Supply the holdout month and method, both model versions and the outcome unit. When supplied, the training month can match the holdout month for external predictions.
+
+```sh
+mkdir -p .work
+Rscript --vanilla scripts/compare-aipw.R --report examples/winback-on-folds.csv \
+  --output .work/on-two-fold-report.md --unit 'CAD per member' \
+  --train 2026-11 --holdout 2026-11 --holdout-method 'Two folds within November, split by treatment arm' \
+  --model-a-version baseline-v1 --model-b-version sessions-v2 --tolerance 0.50
+```
+
+```text
+A minus B is 3.07634 (SE 1.73321, nominal 95% Wald interval [-0.320685, 6.47336]). The paired interval crosses a tolerance boundary.
+Wrote .work/on-two-fold-report.md.
+```
+
+The three-row report records the prediction filename, unit, holdout method and model versions above the estimates. See the [conditions for interpreting the interval](#interpret-the-intervals).
+
 ## Export the comparison as CSV
 
 Use `--details` for CSV with more digits, score-based standard errors and the fitted probability range.
@@ -336,6 +403,7 @@ Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>
        Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>
        Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv> [options]
        Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv> --output <scores.csv> [--id <column>]
+       Rscript --vanilla scripts/compare-aipw.R --batch <list.csv> --output <file> [--format csv|markdown]
 
 Compare two outcome models using predictions on the same held-out observations.
 The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.
@@ -345,6 +413,7 @@ Use --details for CSV output with standard errors and the fitted probability ran
 Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.
 Add --details for one CSV row with the paired result and both groups' weight diagnostics.
 Use --report --help for a three-row Markdown report with the experiment settings.
+Use --batch --help to summarize a list of predictions and run records.
 Comparisons warn on stderr if one row carries more than 50% of its group's weight
 or if a group's weight effective sample size is below 60% of its row count.
 ```
