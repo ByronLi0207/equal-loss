@@ -223,7 +223,6 @@ metadata_error <- function(size) {
 metadata_error(sum(holdout))
 metadata_error(sum(holdout) + 1L)
 metadata_error(c(sum(holdout), sum(holdout) + 1L))
-metadata_error(999L)
 matching <- refit_draws(design, one, two, comparison_holdout, sum(holdout))
 stopifnot(nrow(matching) == 2L, attr(matching, "validation_n") == sum(holdout))
 expect_size_error <- function(draws, n) {

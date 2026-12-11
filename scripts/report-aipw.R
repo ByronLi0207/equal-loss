@@ -24,11 +24,7 @@ parse_report_options <- function(args) {
     stop("put each report setting on one line")
   }
   options <- as.list(setNames(values, substring(keys, 3L)))
-  month_pattern <- "^[0-9]{4}-(0[1-9]|1[0-2])$"
-  if (!all(grepl(month_pattern, c(options$train, options$holdout))) ||
-      options$train >= options$holdout) {
-    stop("use YYYY-MM for --train and --holdout, with training before holdout")
-  }
+  validate_months(options$train, options$holdout)
   for (key in c("model-a", "model-b")) {
     if (!startsWith(trimws(options[[key]]), "~")) stop("use a formula starting with ~ for --", key)
   }
@@ -44,12 +40,7 @@ markdown_code <- function(value) {
 
 write_model_report <- function(input, options, comparisons, paired, arms, weight_warnings) {
   path <- options$output
-  if (normalizePath(input, mustWork = TRUE) == normalizePath(path, mustWork = FALSE)) {
-    stop("choose an --output path different from the input")
-  }
-  if (dir.exists(path) || !dir.exists(dirname(path))) {
-    stop("choose an --output file in an existing directory: ", encodeString(path, quote = "'"))
-  }
+  check_output_path(path, input)
 
   model_row <- function(label, stats) {
     sprintf("| %s | %.6g | [%.6g, %.6g] | %.6g |", label, stats["ate"],
@@ -76,12 +67,5 @@ write_model_report <- function(input, options, comparisons, paired, arms, weight
     lines <- c(lines, "", paste0("Concentrated weights in ", paste(weight_warnings, collapse = ", "),
                                  ". Check fitted probabilities and treatment overlap."))
   }
-  scratch <- tempfile(tmpdir = dirname(path))
-  on.exit(unlink(scratch))
-  write_error <- function(...) {
-    stop("could not write ", encodeString(path, quote = "'"), ". Check the output path and permissions")
-  }
-  tryCatch(writeLines(enc2utf8(lines), scratch, useBytes = TRUE),
-           error = write_error, warning = write_error)
-  if (!suppressWarnings(file.rename(scratch, path))) write_error()
+  write_output_lines(lines, path)
 }

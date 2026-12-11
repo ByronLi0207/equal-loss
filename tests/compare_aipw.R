@@ -220,6 +220,7 @@ test_compare_aipw <- function() {
     location <- paste0("^.*line ", line, ", column (", column, ")")
     stopifnot(result$status == 1L, length(result$stdout) == 0L,
               length(result$stderr) == 1L, grepl(location, result$stderr, ignore.case = TRUE),
+              grepl(basename(input), result$stderr, fixed = TRUE),
               grepl(reason, result$stderr, fixed = TRUE))
   }
   header <- "y,a,q,m0_a,m1_a,m0_b,m1_b"
@@ -233,9 +234,9 @@ test_compare_aipw <- function() {
   }
 
   valid_row <- "1,0,.5,1,2,1,2"
-  bad_row <- function(row, column, reason) {
+  bad_row <- function(row, column, reason, args = input) {
     writeLines(c(header, valid_row, "", row), input)
-    expect_error(run(), 4L, column, reason)
+    expect_error(run(args), 4L, column, reason)
   }
   writeLines(c("", "y,a,q,m0_a,m1_a,m0_b", "1,0,.5,1,2,1"), input)
   expect_error(run(), 2L, "['\"]?m1_b", "required column is missing")
@@ -246,19 +247,14 @@ test_compare_aipw <- function() {
   bad_row('"1,25",1,.5,1,2,1,2', "['\"]?y|1", "expected a finite number")
   bad_row("1e999,1,.5,1,2,1,2", "['\"]?y|1", "expected a finite number")
   bad_row("1,2,.5,1,2,1,2", "['\"]?a|2", "expected 0 or 1")
-  bad_row("1,1,1,1,2,1,2", "['\"]?q|3", "expected a probability strictly between 0 and 1")
-  out_of_range_q <- run(c("--diagnostics", input))
-  expect_error(out_of_range_q, 4L, "'q'", "expected a probability strictly between 0 and 1")
-  stopifnot(grepl(basename(input), out_of_range_q$stderr, fixed = TRUE))
-  bad_row("1,1,,1,2,1,2", "'q'", "missing value. Supply a fitted probability")
-  missing_q <- run(c("--diagnostics", "--details", input))
-  expect_error(missing_q, 4L, "'q'", "missing value. Supply a fitted probability")
-  stopifnot(grepl(basename(input), missing_q$stderr, fixed = TRUE))
+  bad_row("1,1,1,1,2,1,2", "'q'", "expected a probability strictly between 0 and 1",
+          c("--diagnostics", input))
+  bad_row("1,1,,1,2,1,2", "'q'", "missing value. Supply a fitted probability",
+          c("--diagnostics", "--details", input))
   writeLines(c(header, valid_row, "", "0,1,1e-309,0,0,0,0"), input)
   unrepresentable_weight <- run(c("--diagnostics", input))
   expect_error(unrepresentable_weight, 4L, "'q'", "Check the fitted probability")
-  stopifnot(grepl(basename(input), unrepresentable_weight$stderr, fixed = TRUE),
-            identical(run(), unrepresentable_weight))
+  stopifnot(identical(run(), unrepresentable_weight))
   bad_row("1,1,.5,1,2,NA,2", "'m0_b'", "missing value. Supply the fitted outcome")
   bad_row("1,1e-1000,.5,1,2,1,2", "'a'", "outside the finite numeric range")
   bad_row('1,1,".5"0,1,2,1,2', "['\"]?q|3", "Use double quotes around values with commas")

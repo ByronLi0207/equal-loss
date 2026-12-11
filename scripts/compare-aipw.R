@@ -298,6 +298,33 @@ script_root <- function() {
   dirname(dirname(normalizePath(script, mustWork = TRUE)))
 }
 
+validate_months <- function(train, holdout) {
+  month_pattern <- "^[0-9]{4}-(0[1-9]|1[0-2])$"
+  if (!all(grepl(month_pattern, c(train, holdout))) || train >= holdout) {
+    stop("use YYYY-MM for --train and --holdout, with training before holdout")
+  }
+}
+
+check_output_path <- function(path, input) {
+  if (normalizePath(input, mustWork = TRUE) == normalizePath(path, mustWork = FALSE)) {
+    stop("choose an --output path different from the input")
+  }
+  if (dir.exists(path) || !dir.exists(dirname(path))) {
+    stop("choose an --output file in an existing directory: ", encodeString(path, quote = "'"))
+  }
+}
+
+write_output_lines <- function(lines, path) {
+  scratch <- tempfile(tmpdir = dirname(path))
+  on.exit(unlink(scratch))
+  write_error <- function(...) {
+    stop("could not write ", encodeString(path, quote = "'"), ". Check the output path and permissions")
+  }
+  tryCatch(writeLines(enc2utf8(lines), scratch, useBytes = TRUE),
+           error = write_error, warning = write_error)
+  if (!suppressWarnings(file.rename(scratch, path))) write_error()
+}
+
 args <- commandArgs(trailingOnly = TRUE)
 if (identical(head(args, 1L), "--prepare")) {
   source(file.path(script_root(), "scripts", "prepare-aipw.R"))

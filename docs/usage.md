@@ -215,7 +215,7 @@ The help command exits with status 0. An input with only one treatment group exi
 
 The nominal 95% Wald intervals rely on independent observations and a reasonable normal approximation. A causal interpretation requires no unmeasured confounding and overlap between the treatment groups.
 
-Out-of-sample fitting can still leave model bias and reduce coverage. See the [refitting results](results.md#refitted-nuisance-models).
+Out-of-sample fitting can still leave model bias and reduce coverage. See the [refitting results](../paper/method.md#sensitivity-to-the-near-tie-rule).
 
 The study simulates treatments and outcomes in simple designs with known effects, including the design with public regional covariates. Effect sizes in real data depend on the models and the data.
 

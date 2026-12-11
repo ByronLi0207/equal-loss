@@ -33,11 +33,7 @@ parse_prepare_options <- function(args) {
     stop("put each formula on one line")
   }
   if (!is.null(options$format) && options$format != "csv") stop("set --format to csv")
-  month_pattern <- "^[0-9]{4}-(0[1-9]|1[0-2])$"
-  if (!all(grepl(month_pattern, c(options$train, options$holdout))) ||
-      options$train >= options$holdout) {
-    stop("use YYYY-MM for --train and --holdout, with training before holdout")
-  }
+  validate_months(options$train, options$holdout)
   options
 }
 
@@ -103,14 +99,7 @@ predict_experiment <- function(formula, variables, data, outcome, training, hold
 }
 
 write_experiment <- function(result, path, input) {
-  if (normalizePath(input, mustWork = TRUE) == normalizePath(path, mustWork = FALSE)) {
-    stop("choose an --output path different from the input")
-  }
-  if (dir.exists(path) || !dir.exists(dirname(path))) {
-    stop("choose an --output file in an existing directory: ", encodeString(path, quote = "'"))
-  }
-  scratch <- tempfile(tmpdir = dirname(path))
-  on.exit(unlink(scratch))
+  check_output_path(path, input)
   quote_csv <- function(value) paste0('"', gsub('"', '""', value, fixed = TRUE), '"')
   columns <- lapply(result, function(column) {
     if (!is.numeric(column)) return(quote_csv(column))
@@ -122,12 +111,7 @@ write_experiment <- function(result, path, input) {
   })
   lines <- c(paste0("\ufeff", paste(quote_csv(names(result)), collapse = ",")),
              do.call(paste, c(unname(columns), sep = ",")))
-  write_error <- function(...) {
-    stop("could not write ", encodeString(path, quote = "'"), ". Check the output path and permissions")
-  }
-  tryCatch(writeLines(enc2utf8(lines), scratch, useBytes = TRUE),
-           error = write_error, warning = write_error)
-  if (!suppressWarnings(file.rename(scratch, path))) write_error()
+  write_output_lines(lines, path)
 }
 
 prepare_experiment <- function(input, options) {

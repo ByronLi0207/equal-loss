@@ -66,7 +66,7 @@ See [how to run the checks](docs/usage.md#run-the-tests).
 
 The regional covariates use 2019 employment and participation rates from Statistics Canada, Table 14-10-0096-01, under the Statistics Canada Open Licence. [Source and licence](data/README.md)
 
-The method and all results are in [docs/results.md](docs/results.md) and [paper/method.md](paper/method.md).
+See the [method and validation results](paper/method.md).
 
 MIT license.
 
