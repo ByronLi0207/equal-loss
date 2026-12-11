@@ -96,6 +96,8 @@
     const selected = x(state.n);
     const nominalY = y(view.baseline.nominal_coverage);
     const nominalPercent = `${amounts.format(100 * view.baseline.nominal_coverage)}%`;
+    const nominalColor = '#986000';
+    const nominalLine = `d="M${left},${nominalY}H${right}" stroke-dasharray="6 5"`;
     const grid = [0, 0.25, 0.5, 0.75, 1].map(tick => (
       `<path d="M${left},${y(tick)}H${right}" stroke="var(--grid)"/>` +
       `<text x="${left - 7}" y="${y(tick) + 4.5}" text-anchor="end">${100 * tick}%</text>`
@@ -117,25 +119,30 @@
         }
         return `<circle cx="${cx}" cy="${cy}" r="${size}">${tooltip}</circle>`;
       }).join('');
-      return `<polyline points="${lines}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/>` +
-        `<g fill="${color}" stroke="white" stroke-width=".7">${dots}</g>`;
+      return {
+        line: `<polyline points="${lines}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/>`,
+        markers: `<g fill="${color}" stroke="white" stroke-width=".7">${dots}</g>`,
+      };
     }
 
     const endLabels = separateLabels([
       { text: 'Cancelling', y: y(baseline.at(-1).value), color: baselineColor },
       { text: shortLabels[state.comparison], y: y(comparison.at(-1).value), color: comparisonColor },
-      { text: compact ? `${nominalPercent} target` : `Nominal ${nominalPercent}`, y: nominalY, color: '#818181' },
+      { text: `${nominalPercent} target`, y: nominalY, color: nominalColor },
     ], top - 11, bottom + 2).map(entry => (
       `<path d="M${right},${entry.y} L${right + 10},${entry.labelY}" stroke="${entry.color}" stroke-width=".8"/>` +
       `<text class="endpoint" x="${right + 14}" y="${entry.labelY + 4}">${entry.text}</text>`
     )).join('');
     const xTitle = `<text id="x-axis-label" x="${(left + right) / 2}" y="${height - 5}" text-anchor="middle">Sample size (log₂ scale)</text>`;
 
+    const baselineSeries = series(baseline, baselineColor, 'cancelling', false);
+    const comparisonSeries = series(comparison, comparisonColor, state.comparison, true);
     element('plot-drawing').innerHTML = grid +
-      `<path d="M${left},${nominalY}H${right}" stroke="#818181" stroke-dasharray="4 4"/>` +
       `<path d="M${selected},${top - 6}V${bottom}" stroke="#b3b3b3" stroke-dasharray="2 4"/>` +
-      series(baseline, baselineColor, 'cancelling', false) +
-      series(comparison, comparisonColor, state.comparison, true) + endLabels + ticks + xTitle;
+      baselineSeries.line + comparisonSeries.line +
+      `<path ${nominalLine} stroke="white" stroke-width="3.5"/>` +
+      `<path ${nominalLine} stroke="${nominalColor}" stroke-width="1.5"/>` +
+      baselineSeries.markers + comparisonSeries.markers + endLabels + ticks + xTitle;
 
     const n = integers.format(state.n);
     const baselinePercent = metricCoverage(view.baseline, state.metric);
