@@ -4,6 +4,9 @@ This simulation study is for analysts estimating the average effect of a treatme
 It asks whether two outcome models with the same prediction error give equally
 reliable confidence intervals for that effect.
 
+The study uses augmented inverse probability weighting (AIPW), which combines
+predicted outcomes with the probabilities of receiving treatment.
+
 [Open the coverage demo](https://byronli0207.github.io/equal-loss/).
 
 ![Coverage of nominal 95% AIPW intervals by sample size and error pattern.](validation/equal-loss.png)

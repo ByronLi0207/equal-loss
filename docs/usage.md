@@ -37,7 +37,7 @@ Wrote crm-aipw.csv.
 
 The CSV keeps the original ID, observed outcome `y`, treatment `a`, assignment probability `q` and the four predictions. In `m0_a` and `m1_a`, `0` means control, `1` means treated and `_a` means model A. The `_b` columns are for model B. Import IDs as text to keep leading zeros.
 
-For this plain prediction CSV, keep the preparation command and outcome unit for reference. To save them in the CSV, [save experiment settings for a monthly report](#save-experiment-settings-for-a-monthly-report). Older commands may still pass `--unit` and `--format csv`.
+For this plain prediction CSV, keep the preparation command and outcome unit for reference. To save them in the CSV, [save experiment settings for a monthly report](#save-experiment-settings-for-a-monthly-report).
 
 To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and M/D/YYYY. Blank lines, surrounding header spaces and case differences are accepted. Put column names with internal spaces in backticks inside the formula. Use a decimal point and quote thousands separators in the CSV.
 
@@ -244,7 +244,7 @@ Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.c
 A minus B is 105.781 (SE 55.2283, nominal 95% Wald interval [-2.46421, 214.027]). The interval includes zero.
 ```
 
-Use `--diagnostics` alone for the A minus B conclusion. The estimate averages the per-unit AIPW score differences. The standard error is their sample standard deviation divided by the square root of the sample size. See the [conditions for the interval](#interpret-the-intervals).
+Use `--diagnostics` alone for the A minus B conclusion. Augmented inverse probability weighting (AIPW) combines predicted outcomes with the probabilities of receiving treatment. The estimate averages the difference between the two models' AIPW scores for each row. The standard error is the sample standard deviation of those differences divided by the square root of the sample size. See the [conditions for the interval](#interpret-the-intervals).
 
 ## Export the paired difference and weights
 
@@ -259,7 +259,7 @@ n,delta_ate,delta_se,delta_ci_lower,delta_ci_upper,control_n,control_q_min,contr
 
 Each group reports its count, the range of `q`, the range of observed weights (`1/(1-q)` for controls and `1/q` for treated units), and the fraction of total group weight carried by its largest weight.
 The CSV also reports weight effective sample size (ESS) for each group. It is the squared sum of the weights divided by the sum of their squares.
-Every comparison warns on standard error if one row carries more than 50% of its group's weight or if weight ESS falls below 60% of the group's row count.
+Every comparison writes a warning to the standard error stream (`stderr`) if one row carries more than 50% of its group's weight or if weight ESS falls below 60% of the group's row count.
 These cutoffs flag concentrated weights. Check the fitted treatment probabilities before interpreting the intervals.
 
 ## See command options
@@ -297,7 +297,7 @@ The study simulates treatments and outcomes in simple designs with known effects
 
 ## See how equal prediction error changes coverage
 
-Coverage can differ sharply. It depends on how the outcome model's errors line up with errors in the estimated treatment probabilities.
+Two models can have the same prediction error and still differ in coverage, the rate at which their confidence intervals capture the true treatment effect. In the reinforcing pattern, errors in predicted outcomes and treatment probabilities combine to push the estimate in the same direction across groups. In the cancelling pattern, those pushes offset each other across groups.
 
 Run the reinforcing example from the shell.
 
@@ -329,7 +329,7 @@ When two candidates are nearly tied on validation loss, compare their effect est
 
 ## Compute scores in R
 
-`R/fixed.R` computes AIPW scores from fitted nuisance models.
+`R/fixed.R` computes AIPW scores using treatment probabilities and predicted outcomes under treatment and control.
 
 ```sh
 Rscript --vanilla -e 'source("R/fixed.R"); scores <- aipw_score(y=c(0,2), a=c(0,1), q=c(0.5,0.5), m0=c(0,0), m1=c(1,1)); print(scores); print(mean(scores)); print(sd(scores)/sqrt(length(scores)))'
@@ -357,42 +357,4 @@ This runs the simulations, redraws the figures and runs the checks. `make test` 
 
 ## Run the tests
 
-Use R and Node.js from the checkout root.
-
-```sh
-make test && make check
-```
-
-### Check the published tables
-
-Run `make check` to compare the browser data with the R validation tables.
-
-```sh
-make check
-```
-
-```text
-node scripts/verify-demo.mjs
-All embedded browser data match the R validation CSVs cell for cell.
-Compared 144 fixed-model rows, 576 signed contributions, and 96 paired contrasts.
-Verified 576 browser plot and comparison states against R output, including signed sums and coverage from hit counts.
-Compared fixed-model Wald Wilson intervals for all 144 rows with validation/mc_intervals.csv.
-Independently reconstructed Wald and recentered paired errors for 96 fixed contrasts, plus paired errors and Wilson bounds for 44 refit summaries.
-Checked grouped-propensity coverage and Wilson bounds for 40 summaries, and validation gate counts and population losses for the separately fitted propensities.
-```
-
-## Check the interactive page
-
-To check the interactive page with an installed copy of Google Chrome, run the browser smoke test from the checkout root.
-
-```sh
-pw_dir=$(mktemp -d)
-npm install --prefix "$pw_dir" --cache "$pw_dir/cache" --no-save --no-package-lock playwright-core@1.65.2
-NODE_PATH="$pw_dir/node_modules" node tests/browser.mjs
-```
-
-The first line of the test result shows the installed Chrome version.
-
-```text
-Chrome 158.0.8127.90 checked control updates, the coverage CSV download and the 390 px layout.
-```
+Use R and Node.js to run `make test` from the checkout root.

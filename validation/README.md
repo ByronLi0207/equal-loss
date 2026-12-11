@@ -45,3 +45,45 @@ During reproduction, analytic checks compare calculated values with their refere
 Comparator tables distinguish `available_count_u` and `available_count_v` from `mse_selected_available_count`. Each coverage rate divides its own hit count by its corresponding available count. Operational coverage divides selected hits by `reps_subset`. `count` and `matched_random_count` are jointly available counts used for the matched random expectation and comparison. Fields ending in `_both_available` give MSE policy or candidate coverage on that same support.
 
 The count-based refit interface builds each repetition from the two estimation-fold counts and a holdout. `refit_draws()` records the estimation total as `estimation_n`, and `refit_summarize()` verifies that the supplied sample size agrees with the count totals in every repetition. [Refit entry points](../R/refit.R) · [R tests](../tests)
+
+## Run the validation checks
+
+Use R and Node.js from the checkout root to run the tests and check the published tables together.
+
+```sh
+make test && make check
+```
+
+### Check the published tables
+
+Run `make check` to compare the browser data with the R validation tables.
+
+```sh
+make check
+```
+
+```text
+node scripts/verify-demo.mjs
+All embedded browser data match the R validation CSVs cell for cell.
+Compared 144 fixed-model rows, 576 signed contributions, and 96 paired contrasts.
+Verified 576 browser plot and comparison states against R output, including signed sums and coverage from hit counts.
+Compared fixed-model Wald Wilson intervals for all 144 rows with validation/mc_intervals.csv.
+Independently reconstructed Wald and recentered paired errors for 96 fixed contrasts, plus paired errors and Wilson bounds for 44 refit summaries.
+Checked grouped-propensity coverage and Wilson bounds for 40 summaries, and validation gate counts and population losses for the separately fitted propensities.
+```
+
+### Check the interactive page
+
+To check the interactive page with an installed copy of Google Chrome, run the browser smoke test from the checkout root.
+
+```sh
+pw_dir=$(mktemp -d)
+npm install --prefix "$pw_dir" --cache "$pw_dir/cache" --no-save --no-package-lock playwright-core@1.65.2
+NODE_PATH="$pw_dir/node_modules" node tests/browser.mjs
+```
+
+The first line of the test result shows the installed Chrome version.
+
+```text
+Chrome 158.0.8127.90 checked control updates, the coverage CSV download and the 390 px layout.
+```
