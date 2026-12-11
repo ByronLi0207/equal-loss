@@ -6,6 +6,8 @@ Run the examples from the checkout root. See [Get the code](../README.md#get-the
 
 The file has one row per unit with `y,a,q,m0_a,m1_a,m0_b,m1_b`. The suffixes `_a` and `_b` label the two outcome models.
 
+The reader accepts the short names above and the long names from saved-run exports, such as `Observed outcome`, `Assignment probability` and `Model A control prediction`. For a [plain CSV with mixed headers](#write-a-weekly-report), each missing short name can fall back to its long name. Complete short-name and long-name layouts keep their original precedence.
+
 Use UTF-8 CSV with one physical line per observation. Include both treated and control observations, with complete numeric data and out-of-sample predictions from both models on the same rows. The candidates share `q`, which must be strictly between 0 and 1.
 
 Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM and CRLF are accepted. The leading row-name column from base R's `write.csv()` and unnamed trailing columns with no values are ignored.
@@ -171,6 +173,7 @@ Use --run-record for the settings saved in a separate file during --prepare.
 If the prediction CSV contains settings, the report uses them directly.
 Without saved settings, supply --unit, --train, --holdout, --model-a and --model-b.
 For external predictions, supply --unit, --holdout, --holdout-method, --model-a-version and --model-b-version. Optionally set --train.
+Use YYYY-MM or YYYY-Www for the external holdout. Optional training must use the same format.
 Set --tolerance in outcome units to judge the paired interval against a symmetric range.
 The report lists any groups with concentrated weights below the table.
 ```
@@ -370,6 +373,31 @@ Wrote .work/on-two-fold-report.md.
 ```
 
 The three-row report records the prediction filename, unit, holdout method and model versions above the estimates. See the [conditions for interpreting the interval](#interpret-the-intervals).
+
+### Write a weekly report
+
+For external predictions, use an ISO week such as `2026-W49` to label the holdout. If you supply `--train`, use a week in the same format at or before the holdout.
+
+The [synthetic permit export](../examples/permit-review-week.csv) mixes short and long headers. It compares first-review handling time for permits randomly assigned a pre-review checklist with permits handled as usual.
+
+```sh
+mkdir -p .work
+Rscript --vanilla scripts/compare-aipw.R --report examples/permit-review-week.csv \
+  --output .work/permit-review-report.md --unit 'minutes per permit' \
+  --holdout 2026-W49 --holdout-method 'Frozen models on a separate permit intake cohort' \
+  --model-a-version intake-v3 --model-b-version intake-metadata-v4 --tolerance 2
+Rscript --vanilla scripts/compare-aipw.R --scores examples/permit-review-week.csv \
+  --id 'Permit ID' --output .work/permit-review-scores.csv
+```
+
+```text
+A minus B is 0.618056 (SE 1.35083, nominal 95% Wald interval [-2.02952, 3.26563]). The paired interval crosses a tolerance boundary.
+Wrote .work/permit-review-report.md.
+Exported AIPW scores for 48 rows.
+Wrote .work/permit-review-scores.csv.
+```
+
+The report records `Holdout week: 2026-W49`. The score CSV keeps each permit ID, including leading zeros.
 
 ## Export the comparison as CSV
 

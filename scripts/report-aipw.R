@@ -6,6 +6,7 @@ report_help <- function() {
       "If the prediction CSV contains settings, the report uses them directly.",
       "Without saved settings, supply --unit, --train, --holdout, --model-a and --model-b.",
       "For external predictions, supply --unit, --holdout, --holdout-method, --model-a-version and --model-b-version. Optionally set --train.",
+      "Use YYYY-MM or YYYY-Www for the external holdout. Optional training must use the same format.",
       "Set --tolerance in outcome units to judge the paired interval against a symmetric range.",
       "The report lists any groups with concentrated weights below the table.",
       sep = "\n")
@@ -51,6 +52,14 @@ read_run_record <- function(path) {
   })
 }
 
+valid_iso_week <- function(value) {
+  if (!grepl("^[0-9]{4}-W(0[1-9]|[1-4][0-9]|5[0-3])$", value)) return(FALSE)
+  if (!endsWith(value, "53")) return(TRUE)
+  # December 28 always falls in the year's last ISO week.
+  last_week <- as.Date(paste0(substr(value, 1L, 4L), "-12-28"), format = "%Y-%m-%d")
+  identical(format(last_week, "%V"), "53")
+}
+
 apply_report_settings <- function(options, settings) {
   if (options$external) {
     if (!is.null(settings)) {
@@ -58,10 +67,16 @@ apply_report_settings <- function(options, settings) {
     }
     missing <- setdiff(c("unit", "holdout", report_provenance), names(options))
     if (length(missing)) stop("supply --", missing[1L], ". See --report --help")
-    if (!grepl(month_pattern, options$holdout)) stop("use YYYY-MM for --holdout")
-    if (!is.null(options$train) &&
-        (!grepl(month_pattern, options$train) || options$train > options$holdout)) {
-      stop("use YYYY-MM for --train, with training in or before the holdout month")
+    options$weekly <- valid_iso_week(options$holdout)
+    if (!options$weekly && !grepl(month_pattern, options$holdout)) {
+      stop("use YYYY-MM for --holdout months or YYYY-Www for an existing ISO week")
+    }
+    if (!is.null(options$train)) {
+      valid_train <- if (options$weekly) valid_iso_week(options$train) else grepl(month_pattern, options$train)
+      if (!valid_train || options$train > options$holdout) {
+        if (options$weekly) stop("use YYYY-Www for --train, with training in or before the holdout week")
+        stop("use YYYY-MM for --train, with training in or before the holdout month")
+      }
     }
     return(options)
   }
@@ -159,6 +174,7 @@ write_model_report <- function(input, options, comparisons, paired, arms, weight
       paste("- Model B formula:", markdown_code(options$`model-b`)))
   }
   conclusion_first <- separate_record || options$external
+  period <- if (isTRUE(options$weekly)) "week" else "month"
   lines <- c(
     "# Held-out model comparison", "",
     if (conclusion_first) c(paired_conclusion(paired, tolerance_note), ""),
@@ -166,8 +182,8 @@ write_model_report <- function(input, options, comparisons, paired, arms, weight
     run_context,
     paste0("- Outcome unit: ", markdown_code(options$unit),
            ". Mean squared prediction error uses squared outcome units."),
-    if (!is.null(options$train)) paste("- Training month:", options$train),
-    paste("- Holdout month:", options$holdout),
+    if (!is.null(options$train)) paste0("- Training ", period, ": ", options$train),
+    paste0("- Holdout ", period, ": ", options$holdout),
     sprintf("- Holdout rows: %d (%d control, %d treated)",
             paired["n"], arms$control["n"], arms$treated["n"]),
     model_context,

@@ -59,6 +59,27 @@ test_compare_aipw <- function() {
               count_summary$status == 0L &&
               "Compared 5 rows (3 control, 2 treated)." %in% count_summary$stdout)
 
+  permit <- readLines("../../../examples/permit-review-week.csv")
+  short <- c("Permit ID,Intake Date,y,a,q,m0_a,m1_a,m0_b,m1_b", permit[-1L])
+  writeLines(short, input)
+  details_args <- c("--details", input)
+  short_result <- run(details_args)
+  score_args <- c("--scores", input, "--id", "Permit ID", "--output", "../permit scores.csv")
+  short_scores_result <- run(score_args)
+  short_scores <- readLines("../permit scores.csv", encoding = "UTF-8")
+  writeLines(paste0(permit, c(",Assignment probability", rep(",invalid", length(permit) - 1L))), input)
+  stopifnot("mixed prediction headers fall back to existing long names and keep the exact q column" =
+              short_result$status == 0L && identical(run(details_args), short_result) &&
+              short_scores_result$status == 0L && identical(run(score_args), short_scores_result) &&
+              identical(readLines("../permit scores.csv", encoding = "UTF-8"), short_scores))
+
+  long <- paste0("Permit ID,Intake Date,Observed outcome,Treatment assigned,Assignment probability,",
+                 "Model A control prediction,Model A treatment prediction,",
+                 "Model B control prediction,Model B treatment prediction")
+  writeLines(paste0(c(long, permit[-1L]), c(",q", rep(",invalid", length(permit) - 1L))), input)
+  stopifnot("a complete long-name schema still permits a spare short-name column" =
+              identical(run(details_args), short_result))
+
   writeLines(sub(",.40,", ",0.000001,", one_large_weight, fixed = TRUE), input)
   concentrated <- run(c("--diagnostics", "--details", input))
   concentrated_report <- read.csv(text = paste(concentrated$stdout, collapse = "\n"))

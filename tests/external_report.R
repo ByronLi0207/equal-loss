@@ -69,6 +69,30 @@ test_external_report <- function() {
   reject(c(args, "--model-a", "~ sessions"), "omit --model-a")
   reject(c(args, "--run-record", "settings.csv"), "omit --run-record")
 
+  weekly <- args
+  holdout <- match("--holdout", weekly) + 1L
+  weekly[holdout] <- "2026-W49"
+  result <- run(c(weekly, "--train", "2026-W48"))
+  stopifnot("external reports accept and label weekly holdouts" = result$status == 0L)
+  report <- readLines(output)
+  stopifnot(all(c("- Training week: 2026-W48", "- Holdout week: 2026-W49") %in% report),
+            identical(report[startsWith(report, "|")], table))
+  result <- run(weekly)
+  report <- readLines(output)
+  stopifnot(result$status == 0L, "- Holdout week: 2026-W49" %in% report,
+            !any(startsWith(report, "- Training week:")))
+  invalid_week <- weekly
+  invalid_week[holdout] <- "2025-W53"
+  reject(invalid_week, "YYYY-Www")
+  reject(c(weekly, "--train", "2026-12"), "training in or before the holdout week")
+  reject(c(weekly, "--train", "2026-W50"), "training in or before the holdout week")
+  reject(c(weekly, "--train", "2025-W53"), "training in or before the holdout week")
+  weekly[holdout] <- "2026-W53"
+  result <- run(c(weekly, "--train", "2026-W53"))
+  report <- readLines(output)
+  stopifnot(result$status == 0L,
+            all(c("- Training week: 2026-W53", "- Holdout week: 2026-W53") %in% report))
+
   annotated <- file.path(folder, "saved settings.csv")
   prepared <- run(c("--prepare", "examples/retention.csv", "--output", annotated,
                     "--id", "loyalty_id", "--date", "assignment_date", "--treatment", "offer_assigned",

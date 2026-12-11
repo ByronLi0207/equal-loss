@@ -285,12 +285,18 @@ read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, 
   }
   duplicate <- anyDuplicated(header[keep_columns])
   if (duplicate) csv_error(header_line, duplicate, "duplicate column name")
-  required_keys <- tolower(required)
-  if (!is.null(alternate) && !all(required_keys %in% header) && all(tolower(alternate) %in% header)) {
-    required <- alternate
-    required_keys <- tolower(required)
+  required_columns <- match(tolower(required), header)
+  if (!is.null(alternate) && anyNA(required_columns)) {
+    alternate_columns <- match(tolower(alternate), header)
+    # Preserve a complete long-name schema even if it has spare short-name columns.
+    if (anyNA(alternate_columns)) {
+      missing_columns <- is.na(required_columns)
+      required_columns[missing_columns] <- alternate_columns[missing_columns]
+    } else {
+      required_columns <- alternate_columns
+    }
   }
-  missing <- required[match(setdiff(required_keys, header), required_keys)]
+  missing <- required[is.na(required_columns)]
   if (length(missing)) {
     problem <- if (length(missing) == 1L) "required column is missing." else "required columns are missing."
     available <- encodeString(labels[nzchar(labels)], quote = "'")
@@ -325,7 +331,8 @@ read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, 
     header <- header[keep_columns]
     labels <- labels[keep_columns]
   }
-  list(data = data, header = header, labels = labels, lines = line_numbers, settings = settings)
+  list(data = data, header = header, labels = labels, lines = line_numbers, settings = settings,
+       required_columns = required_columns)
 }
 
 read_predictions <- function(path, run = NULL, scores = FALSE, id = NULL) {
@@ -336,15 +343,12 @@ read_predictions <- function(path, run = NULL, scores = FALSE, id = NULL) {
   } else {
     read_csv_table(path, c(run$id, friendly), allow_run = TRUE, checksum = run$checksum)
   }
-  columns <- if (is.null(run) && is.null(table$settings) && all(required %in% table$header)) {
-    required
-  } else {
-    tolower(friendly)
-  }
+  # A saved run also requires its ID before the prediction columns.
+  columns <- tail(table$required_columns, length(required))
   line_numbers <- table$lines
   predictions <- setNames(lapply(seq_along(required), function(i) {
-    index <- match(columns[i], table$header)
-    label <- if (identical(columns, required)) required[i] else table$labels[index]
+    index <- columns[i]
+    label <- if (table$header[index] == required[i]) required[i] else table$labels[index]
     numeric_column(table$data[, index], label, line_numbers[-1L], role = required[i])
   }), required)
   if (!all(0:1 %in% predictions$a)) {
@@ -353,7 +357,7 @@ read_predictions <- function(path, run = NULL, scores = FALSE, id = NULL) {
   attr(predictions, "line_numbers") <- line_numbers[-1L]
   attr(predictions, "run_settings") <- table$settings
   if (scores) {
-    candidates <- which(nzchar(table$header) & !table$header %in% columns)
+    candidates <- setdiff(which(nzchar(table$header)), columns)
     if (is.null(id)) id <- table$settings$id
     if (is.null(id) && length(candidates) != 1L) {
       csv_error(line_numbers[1L], "'ID'", "supply --id with the name of the original ID column")
