@@ -70,6 +70,18 @@ test_prepare_aipw <- function() {
   reject(bad, 9L, "MONTH", "Use YYYY-MM")
   bad[9L] <- sub("2026/11/2", "17/11/2026", rows[9L], fixed = TRUE)
   reject(bad, 9L, "MONTH", "For day-first dates, re-export the column as YYYY-MM-DD")
+  day_first <- c(rows[1L], "T1,02/10/2026,0,.4,11,0,1", "H1,2/11/2026,1,.6,20,2,3")
+  day_first_hint <- paste("Slash dates ending in the year are read month first.",
+                          "For day-first dates, re-export the column as YYYY-MM-DD.")
+  reject(day_first, 1L, "MONTH",
+         paste("no rows for the training month. Some dates would fall in 2026-10 if read day first.",
+               day_first_hint))
+  february_train <- args
+  february_train[match("--train", args) + 1L] <- "2026-02"
+  reject(day_first, 1L, "MONTH",
+         paste("no rows for the holdout month. Some dates would fall in 2026-11 if read day first.",
+               day_first_hint), february_train)
+
   bad <- rows
   bad[9L] <- sub(",20,", ",,", bad[9L], fixed = TRUE)
   reject(bad, 9L, "Profit", "If the outcome is pending, wait until it is available and re-export")
@@ -122,7 +134,7 @@ test_prepare_aipw <- function() {
 
   bad[9L] <- sub("2026/11/2", "2026-10", rows[9L], fixed = TRUE)
   bad[10L] <- sub("2026-11-03", "2026-10-03", rows[10L], fixed = TRUE)
-  reject(bad, 1L, "MONTH", "holdout month")
+  reject(bad, 1L, "MONTH", "no rows for the holdout month. Check --holdout")
   bad[9L] <- sub("0012", "T1", rows[9L], fixed = TRUE)
   reject(bad, 9L, "Customer ID", "unique")
   bad[9L] <- sub(".4", "1", rows[9L], fixed = TRUE)

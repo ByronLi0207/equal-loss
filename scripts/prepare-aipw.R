@@ -49,10 +49,12 @@ parse_prepare_options <- function(args) {
   options
 }
 
+year_last_slash_date <- "^([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})$"
+
 experiment_months <- function(values, column, lines) {
   dates <- sub("^([0-9]{4}-[0-9]{2})$", "\\1-01", values)
   dates <- sub("^([0-9]{4})/([0-9]{1,2})/([0-9]{1,2})$", "\\1-\\2-\\3", dates)
-  dates <- sub("^([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})$", "\\3-\\1-\\2", dates)
+  dates <- sub(year_last_slash_date, "\\3-\\1-\\2", dates)
   valid_shape <- grepl("^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}$", dates)
   dates <- as.Date(ifelse(valid_shape, dates, NA_character_), format = "%Y-%m-%d")
   bad <- which(is.na(dates))[1L]
@@ -172,12 +174,21 @@ prepare_experiment <- function(input, options) {
   if (columns["id"] %in% tolower(predicted_columns)) {
     csv_error(table$lines[1L], label(idx[1L]), "this name is used in the output. Rename the ID column")
   }
-  months <- experiment_months(field_values(fields[, idx[2L]]), label(idx[2L]), lines)
-  if (!options$train %in% months) {
-    csv_error(table$lines[1L], label(idx[2L]), "no rows for the training month. Check --train")
-  }
-  if (!options$holdout %in% months) {
-    csv_error(table$lines[1L], label(idx[2L]), "no rows for the holdout month. Check --holdout")
+  date_values <- field_values(fields[, idx[2L]])
+  months <- experiment_months(date_values, label(idx[2L]), lines)
+  periods <- c(train = "training", holdout = "holdout")
+  for (option in names(periods)) {
+    month <- options[[option]]
+    if (month %in% months) next
+    slash_dates <- date_values[grepl(year_last_slash_date, date_values)]
+    swapped_months <- format(as.Date(slash_dates, format = "%d/%m/%Y"), "%Y-%m")
+    fix <- paste0("Check --", option)
+    if (month %in% swapped_months) {
+      fix <- paste("Some dates would fall in", month, "if read day first.",
+                   "Slash dates ending in the year are read month first.",
+                   "For day-first dates, re-export the column as YYYY-MM-DD.")
+    }
+    csv_error(table$lines[1L], label(idx[2L]), paste("no rows for the", periods[[option]], "month.", fix))
   }
   keep <- months %in% c(options$train, options$holdout)
   fields <- fields[keep, , drop = FALSE]
