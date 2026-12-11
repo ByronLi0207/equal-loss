@@ -12,7 +12,7 @@ Use unique column names. Headers may contain surrounding spaces and use either c
 
 Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma is the decimal mark in your source, export `1.240` for that value.
 
-See the [job-training case](case-nsw.md#prepare-the-input) for a train/test split and the commands that build this CSV from public data.
+See the [job-training case](case-nsw.md#prepare-the-input) for a train/test split and the commands that build this CSV from public data. The [class-size case](case-star.md#prepare-the-input) builds the same CSV from a school experiment.
 
 ## Prepare predictions from an experiment CSV
 
