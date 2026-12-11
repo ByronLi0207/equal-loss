@@ -6,13 +6,13 @@ Run the examples from the checkout root. See [Get the code](../README.md#get-the
 
 The file has one row per unit with `y,a,q,m0_a,m1_a,m0_b,m1_b`. The suffixes `_a` and `_b` label the two outcome models.
 
-The reader accepts the short names above and the long names from saved-run exports, such as `Observed outcome`, `Assignment probability` and `Model A control prediction`. For a [plain CSV with mixed headers](#write-a-weekly-report), each missing short name can fall back to its long name. Complete short-name and long-name layouts keep their original precedence.
+The reader accepts the short names above and the long names from saved-run exports, such as `Observed outcome`, `Assignment probability` and `Model A control prediction`. For a [plain CSV with mixed headers](#write-a-weekly-report), each missing short name can fall back to its long name. In the default CSV format, complete short-name and long-name layouts keep their original precedence.
 
 Use UTF-8 CSV with one physical line per observation. Include both treated and control observations, with complete numeric data and out-of-sample predictions from both models on the same rows. The candidates share `q`, which must be strictly between 0 and 1.
 
 Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM and CRLF are accepted. The leading row-name column from base R's `write.csv()` and unnamed trailing columns with no values are ignored.
 
-Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma is the decimal mark in your source, export `1.240` for that value. A value such as `"0,050"` must be exported as `0.050`.
+Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. To convert decimal-comma values, write `1.240` and `0.050` for `1,240` and `0,050`, or use the [decimal-comma option for plain prediction reports and scores](#read-a-decimal-comma-export).
 
 Treatment accepts `0`/`1`, `FALSE`/`TRUE` and `fail`/`pass`. Write assignment probabilities as decimals or with an explicit percent sign, such as `40%`.
 
@@ -43,7 +43,7 @@ The CSV keeps the original ID, observed outcome `y`, treatment `a`, assignment p
 
 For this plain prediction CSV, keep the preparation command and outcome unit for reference. To save them in the CSV, [save experiment settings for a monthly report](#save-experiment-settings-for-a-monthly-report).
 
-To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and month-first M/D/YYYY. For day-first Excel dates, format the entire date column as `yyyy-mm-dd` before saving as CSV UTF-8.
+To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and M/D/YYYY by default. Set `--date-order dmy` to read year-last slash dates as D/M/YYYY, even when both interpretations give valid dates.
 
 Use the exported column names in the options and formulas. For headers with spaces, use shell quotes around the option value (such as `--id 'Customer ID'`) and backticks inside a single-quoted formula (such as `` --model-a '~ `Prior Orders`' ``). When a name has no exact match after case and space trimming, a single variant using horizontal whitespace (including tabs and non-breaking spaces), underscores or hyphens is accepted. Unused columns are ignored.
 
@@ -59,6 +59,22 @@ Rscript --vanilla scripts/compare-aipw.R --diagnostics crm-aipw.csv
 A minus B is -0.671576 (SE 3.39443, nominal 95% Wald interval [-7.32454, 5.98139]). The interval includes zero.
 ```
 
+This [synthetic advising export](../examples/advising-cohorts.csv) records the assignment date as day/month/year. The November predictions start with enrollment ID `00017100`.
+
+```sh
+mkdir -p .work
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/advising-cohorts.csv \
+  --output .work/advising-predictions.csv --id 'Enrollment ID' --date 'Assignment Date' \
+  --date-order dmy --treatment 'Advising invite' --probability 'Assignment Chance' \
+  --outcome 'Study minutes' --train 2026-10 --holdout 2026-11 \
+  --model-a '~ `Baseline minutes`' --model-b '~ `Baseline minutes` + `Prior credits`'
+```
+
+```text
+Prepared predictions for 24 held-out rows using 24 training rows.
+Wrote .work/advising-predictions.csv.
+```
+
 To see all preparation options, run the preparation help command.
 
 ```sh
@@ -69,7 +85,7 @@ Rscript --vanilla scripts/compare-aipw.R --prepare --help
 Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>
        --output <path> --id <column>
        --treatment <column> --probability <column> --outcome <column>
-       (--date <column> --train <YYYY-MM> --holdout <YYYY-MM> | --folds <K>)
+       (--date <column> --train <YYYY-MM> --holdout <YYYY-MM> [--date-order mdy|dmy] | --folds <K>)
        --model-a '~ predictor' --model-b '~ predictor + another'
        [--categorical <column>]
        [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>
@@ -77,6 +93,7 @@ Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>
 
 Fit each formula separately in the control and treated training rows.
 Write a CSV of held-out predictions with the original IDs.
+For month splits, year-last slash dates are month first unless you set --date-order dmy.
 With --folds, hold out each fold once and use all rows in the CSV.
 Use the recorded assignment probabilities between 0 and 1.
 Predictors are numeric unless listed with --categorical (repeat as needed).
@@ -171,6 +188,7 @@ Usage: Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv>
 Write one Markdown table for model A, model B and their paired difference.
 Use --run-record for the settings saved in a separate file during --prepare.
 If the prediction CSV contains settings, the report uses them directly.
+Use --input-format csv2 for plain semicolon-separated predictions with decimal commas.
 Without saved settings, supply --unit, --train, --holdout, --model-a and --model-b.
 For external predictions, supply --unit, --holdout, --holdout-method, --model-a-version and --model-b-version. Optionally set --train.
 Use YYYY-MM or YYYY-Www for the external holdout. Optional training must use the same format.
@@ -351,7 +369,32 @@ The UTF-8 CSV starts with these lines.
 
 The CSV keeps list order and has one row per campaign and holdout month. The interval is the paired nominal 95% Wald interval. A tolerance of 0.50 gives a range of −0.50 to 0.50 in the outcome unit. A run record without a tolerance gets `No tolerance set`. In Excel, import `Campaign ID` as text to preserve leading zeros.
 
-For a Markdown handoff, use `--format markdown` and a `.md` output path in the same command. Settings shared by all rows appear above the table.
+For a Markdown handoff, use `--format markdown` and a `.md` output path in the same command. Settings shared by all rows appear above the table. A footer identifies campaign runs with concentrated weights and gives the affected group's maximum weight share and weight effective sample size.
+
+This [synthetic transit alert experiment](../examples/harbour-alerts.csv) compares platform wait times with and without an early alert. One treated journey was assigned with a probability of 1%.
+
+```sh
+mkdir -p .work
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/harbour-alerts.csv \
+  --output .work/harbour-predictions.csv --run-record .work/harbour-run.csv \
+  --id 'Journey ID' --date 'Assigned date' --treatment 'Early alert' \
+  --probability 'Assignment probability' --outcome 'Platform wait minutes' \
+  --train 2026-10 --holdout 2026-11 --model-a '~ `Prior wait minutes`' \
+  --model-b '~ `Prior wait minutes` + `Prior connections`' \
+  --campaign-id HARBOUR-ALERT --snapshot-date 2026-12-07 \
+  --unit 'minutes per journey' --tolerance 1
+printf '%s\n' 'prediction_csv,run_record' 'harbour-predictions.csv,harbour-run.csv' > .work/harbour-list.csv
+Rscript --vanilla scripts/compare-aipw.R --batch .work/harbour-list.csv \
+  --output .work/harbour-handoff.md --format markdown
+```
+
+```markdown
+## Concentrated weights
+
+- HARBOUR-ALERT (2026-11): treated (max share 68.4932%, weight ESS 2.11217 of 24).
+
+Check treatment overlap for these campaign runs.
+```
 
 ## Report predictions made outside equal-loss
 
@@ -398,6 +441,27 @@ Wrote .work/permit-review-scores.csv.
 ```
 
 The report records `Holdout week: 2026-W49`. The score CSV keeps each permit ID, including leading zeros.
+
+### Read a decimal-comma export
+
+For plain external predictions exported with semicolons and decimal commas, use `--input-format csv2` with `--report` or `--scores`. Use ungrouped numbers such as `1234,5` and quote text containing a semicolon, as in this [parcel packing export](../examples/packing-scan-week.csv). Each long header is used only when its short header is absent.
+
+```sh
+mkdir -p .work
+Rscript --vanilla scripts/compare-aipw.R --report examples/packing-scan-week.csv \
+  --input-format csv2 --output .work/packing-scan-report.md --unit 'minutes per parcel' \
+  --holdout 2026-W49 --holdout-method 'Frozen models on a separate parcel cohort' \
+  --model-a-version packing-base-v2 --model-b-version packing-route-v3 --tolerance 0.5
+Rscript --vanilla scripts/compare-aipw.R --scores examples/packing-scan-week.csv \
+  --input-format csv2 --id 'Parcel ID' --output .work/packing-scan-scores.csv
+```
+
+```text
+A minus B is 0.0108507 (SE 0.136276, nominal 95% Wald interval [-0.256246, 0.277947]). The paired interval is within the tolerance.
+Wrote .work/packing-scan-report.md.
+Exported AIPW scores for 48 rows.
+Wrote .work/packing-scan-scores.csv.
+```
 
 ## Export the comparison as CSV
 
@@ -459,7 +523,7 @@ Rscript --vanilla scripts/compare-aipw.R --help
 Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>
        Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>
        Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv> [options]
-       Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv> --output <scores.csv> [--id <column>]
+       Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv> --output <scores.csv> [--id <column>] [--input-format csv2]
        Rscript --vanilla scripts/compare-aipw.R --batch <list.csv> --output <file> [--format csv|markdown]
 
 Compare two outcome models using predictions on the same held-out observations.

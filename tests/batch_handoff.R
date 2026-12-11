@@ -23,15 +23,16 @@ test_batch_handoff <- function() {
   }
   quote_field <- function(value) paste0('"', gsub('"', '""', value, fixed = TRUE), '"')
   bytes <- function(path) readBin(path, "raw", n = file.size(path))
-  write_csv <- function(lines, path) {
-    lines[1L] <- paste0("\ufeff", lines[1L])
-    writeLines(enc2utf8(lines), path, useBytes = TRUE)
+  write_csv <- function(lines, path, sep = "\n") {
+    # Under the C locale, readLines() keeps the BOM on lines read from a fixture.
+    lines[1L] <- paste0("\ufeff", sub("^\ufeff", "", lines[1L]))
+    writeBin(charToRaw(enc2utf8(paste0(paste(lines, collapse = sep), sep))), path)
   }
   slash <- function(path) gsub("\\", "/", path, fixed = TRUE)
 
   archives <- list(
     list(campaign = "000042", contributions = c(-.03, .07, .12, .04)),
-    list(campaign = 'WINBACK "North", C\u00f4te', contributions = c(.89, .84, 1.10, .95)),
+    list(campaign = 'WINBACK "North", C\u00f4te_[East|West]', contributions = c(.89, .84, 1.10, .95)),
     list(campaign = "WINBACK-ON", contributions = c(.20, .40, .60, .80)),
     list(campaign = "000042", contributions = c(-.60, .32, .45, .71))
   )
@@ -114,7 +115,7 @@ test_batch_handoff <- function() {
   stopifnot("Markdown retains varying settings and writes one data row per campaign and holdout month" =
               length(table) == 6L, grepl("Holdout month", table[1L], fixed = TRUE),
             grepl("Outcome unit", table[1L], fixed = TRUE), grepl("| Tolerance |", table[1L], fixed = TRUE),
-            grepl("USD per member", tail(table, 1L), fixed = TRUE))
+            grepl("USD per member", tail(table, 1L), fixed = TRUE), !"## Concentrated weights" %in% lines)
 
   write_csv(c(header, rows[1:3]), list_file)
   result <- batch(markdown_file, markdown)
@@ -176,6 +177,49 @@ test_batch_handoff <- function() {
   result <- batch(options = c("--format", "xlsx"))
   stopifnot(result$status == 1L, !length(result$stdout), identical(bytes(csv_file), original),
             grepl("format", paste(result$stderr, collapse = " "), fixed = TRUE))
+
+  # Update each record's checksum after simulating a run with unequal assignment probabilities.
+  update_probabilities <- function(i, control, treated) {
+    values <- readLines(prediction_files[i], encoding = "UTF-8")
+    values[2L] <- sub(",0,[^,]*,", paste0(",0,", control, ","), values[2L])
+    values[4L] <- sub(",1,[^,]*,", paste0(",1,", treated, ","), values[4L])
+    write_csv(values, prediction_files[i], sep = "\r\n")
+    record <- readLines(record_files[i], encoding = "UTF-8")
+    record[3L] <- paste(quote_field("Prediction checksum"),
+                        quote_field(unname(tools::md5sum(prediction_files[i]))), sep = ",")
+    write_csv(record, record_files[i], sep = "\r\n")
+  }
+  update_probabilities(2L, ".5", ".01")
+  write_csv(c(header, rows[2L]), list_file, sep = "\r\n")
+  result <- batch(markdown_file, markdown)
+  heading <- "## Concentrated weights"
+  review <- "Check treatment overlap for these campaign runs."
+  treated <- "treated (max share 98.0392%, weight ESS 1.03998 of 2)"
+  control <- "control (max share 83.3333%, weight ESS 1.38462 of 2)"
+  north <- paste0('- WINBACK "North", C\u00f4te&#95;&#91;East&#124;West&#93; (2026-11): ', treated, ".")
+  lines <- readLines(markdown_file, encoding = "UTF-8")
+  stopifnot("a one-entry Markdown handoff includes the warning for its escaped UTF-8 campaign ID" =
+              result$status == 0L, length(result$stderr) == 1L,
+            grepl(treated, result$stderr, fixed = TRUE),
+            identical(tail(lines, 5L), c(heading, "", north, "", review)))
+
+  update_probabilities(4L, ".9", ".01")
+  write_csv(c(header, rows[c(4L, 1L, 2L, 3L)]), list_file)
+  result <- batch(markdown_file, markdown)
+  december <- paste0("- 000042 (2026-12): ", control, ", ", treated, ".")
+  lines <- readLines(markdown_file, encoding = "UTF-8")
+  stopifnot("warnings follow list order, apply only to the flagged month, and list both affected groups" =
+              result$status == 0L, length(result$stderr) == 2L,
+            identical(tail(lines, 6L), c(heading, "", december, north, "", review)))
+
+  previous_markdown <- bytes(markdown_file)
+  update_probabilities(2L, ".5", '"0,050"')
+  result <- batch(markdown_file, markdown)
+  stopifnot("an invalid probability leaves the previous Markdown handoff in place" =
+              result$status == 1L, !length(result$stdout),
+            grepl("line 4, column 'prediction_csv'", result$stderr, fixed = TRUE),
+            grepl("line 4, column 'Assignment probability': expected a finite number", result$stderr, fixed = TRUE),
+            identical(bytes(markdown_file), previous_markdown))
 }
 
 test_batch_handoff()

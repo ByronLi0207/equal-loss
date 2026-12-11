@@ -46,7 +46,7 @@ markdown_cell <- function(value) {
   value
 }
 
-batch_markdown <- function(summary, input, conclusion) {
+batch_markdown <- function(summary, input, conclusion, weights) {
   settings <- c("Holdout month", "Outcome unit", "Tolerance")
   common <- settings[vapply(summary[settings], function(values) length(unique(values)) == 1L, logical(1))]
   context <- vapply(common, function(label) {
@@ -66,12 +66,21 @@ batch_markdown <- function(summary, input, conclusion) {
   })
   cells[["95% interval for A minus B"]] <- intervals
   row <- function(values) paste0("| ", paste(values, collapse = " | "), " |")
-  c("# Campaign comparison", "", conclusion, "",
-    paste0("- Campaign list: ", markdown_cell(gsub("[\r\n]", " ", basename(input)))), context,
-    "- Intervals are nominal 95% Wald intervals for A minus B.",
-    "- Each tolerance applies on both sides of zero.", "",
-    row(names(table)), row(ifelse(vapply(table, is.numeric, logical(1)), "---:", "---")),
-    paste0("| ", do.call(paste, c(unname(cells), sep = " | ")), " |"))
+  lines <- c("# Campaign comparison", "", conclusion, "",
+             paste0("- Campaign list: ", markdown_cell(gsub("[\r\n]", " ", basename(input)))), context,
+             "- Intervals are nominal 95% Wald intervals for A minus B.",
+             "- Each tolerance applies on both sides of zero.", "",
+             row(names(table)), row(ifelse(vapply(table, is.numeric, logical(1)), "---:", "---")),
+             paste0("| ", do.call(paste, c(unname(cells), sep = " | ")), " |"))
+  flagged <- which(lengths(weights) > 0L)
+  if (length(flagged)) {
+    campaign <- markdown_cell(summary[["Campaign ID"]][flagged])
+    month <- summary[["Holdout month"]][flagged]
+    groups <- vapply(weights[flagged], paste, character(1), collapse = ", ")
+    lines <- c(lines, "", "## Concentrated weights", "", sprintf("- %s (%s): %s.", campaign, month, groups),
+               "", "Check treatment overlap for these campaign runs.")
+  }
+  lines
 }
 
 batch_command <- function(args) {
@@ -125,7 +134,7 @@ batch_command <- function(args) {
                           if (nrow(summary) == 1L) "campaign" else "campaigns",
                           paste(counts[present], decisions[present], collapse = ", "))
     if (format == "markdown") {
-      output <- batch_markdown(summary, input, conclusion)
+      output <- batch_markdown(summary, input, conclusion, lapply(entries, `[[`, "weights"))
     } else {
       output <- csv_output_lines(summary)
       output[1L] <- paste0("\ufeff", output[1L])

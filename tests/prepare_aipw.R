@@ -113,6 +113,65 @@ test_prepare_aipw <- function() {
               padded$status == 0L && length(padded$stderr) == 0L &&
               identical(readLines(output, encoding = "UTF-8"), saved))
 
+  advising <- c(
+    '\ufeffCustomer ID,Appointment Date,Offered,Probability,Profit,X,Z,Appointment_Date',
+    'T1,1/10/2026,0,.4,11,0,1,unused', 'T2,02/10/2026,0,.4,10,1,-2,unused',
+    'T3,2026-10-03,0,.4,15,2,1,unused',
+    'T4,2026/10/01,1,.6,16,0,1,unused', 'T5,2026-10,1,.6,15,1,-2,unused',
+    'T6,3/10/2026,1,.6,20,2,1,unused', '',
+    '0012,02/11/2026,0,.4,20,2,3,unused',
+    '"M\u00fcnchen|2",3/11/2026,1,.6,"1,250.5","1,250",-1,unused',
+    'FEB-T1,10/02/2026,0,.4,11,0,1,unused', 'FEB-T2,10/02/2026,0,.4,10,1,-2,unused',
+    'FEB-T3,10/02/2026,0,.4,15,2,1,unused', 'FEB-T4,10/02/2026,1,.6,16,0,1,unused',
+    'FEB-T5,10/02/2026,1,.6,15,1,-2,unused', 'FEB-T6,10/02/2026,1,.6,20,2,1,unused',
+    'FEB-H1,11/02/2026,0,.4,20,2,3,unused', 'FEB-H2,11/02/2026,1,.6,22,3,2,unused'
+  )
+  advising_args <- args
+  advising_args[match("--date", args) + 1L] <- "Appointment Date"
+  write_excel(advising)
+  month_first <- run(advising_args)
+  wrong_cohort <- readLines(output, encoding = "UTF-8")
+  stopifnot(month_first$status == 0L, all(startsWith(wrong_cohort[2:3], '"FEB-H')))
+  day_first_option <- c("--date-order", "dmy")
+  day_first_run <- run(c(advising_args, day_first_option))
+  if (day_first_run$status != 0L) {
+    stop(paste(c("explicit day-first dates select the intended advising cohort",
+                 sprintf("--prepare exit %d: %s", day_first_run$status, day_first_run$stderr)), collapse = "\n"))
+  }
+  stopifnot("explicit day-first dates equal ISO dates and keep the exact date header" =
+              identical(readLines(output, encoding = "UTF-8"), saved))
+  stopifnot("explicit month first preserves the default interpretation" =
+              identical(run(c(advising_args, "--date-order", "mdy")), month_first) &&
+              identical(readLines(output, encoding = "UTF-8"), wrong_cohort))
+  write_excel(c(advising, "LEAP,29/2/2024,0,.4,,bad,,unused"))
+  stopifnot("a real leap day outside the selected months is accepted" =
+              run(c(advising_args, day_first_option))$status == 0L &&
+              identical(readLines(output, encoding = "UTF-8"), saved))
+  for (bad_date in c("29/2/2026", "31/11/2026", "11/31/2026", "")) {
+    bad_advising <- advising
+    bad_advising[9L] <- sub("02/11/2026", bad_date, bad_advising[9L], fixed = TRUE)
+    reject(bad_advising, 9L, "Appointment Date", "D/M/YYYY (day first)",
+           c(advising_args, day_first_option))
+  }
+  guessed_date <- advising_args
+  guessed_date[match("--date", guessed_date) + 1L] <- "appointment-date"
+  reject(advising, 1L, "appointment-date", "matches more than one header", c(guessed_date, day_first_option))
+  february_rows <- c(advising[1L], advising[11:18])
+  reject(february_rows, 1L, "Appointment Date", "Some dates would fall in 2026-10 if read month first.",
+         c(advising_args, day_first_option))
+
+  reject_order <- function(command, fix) {
+    result <- run(command)
+    stopifnot(result$status == 1L, length(result$stdout) == 0L, length(result$stderr) == 1L,
+              grepl(fix, result$stderr, fixed = TRUE), identical(readLines(output, encoding = "UTF-8"), saved))
+  }
+  reject_order(c(advising_args, "--date-order", "ymd"), "use mdy or dmy for --date-order")
+  fold_options <- match(c("--date", "--train", "--holdout"), advising_args)
+  fold_args <- advising_args[-c(fold_options, fold_options + 1L)]
+  reject_order(c(fold_args, "--folds", "2", day_first_option), "omit --date-order with --folds")
+  write_excel(advising[1:2])
+  reject_order(c(advising_args, day_first_option), "expected at least two data rows, found 1")
+
   populated_tail <- excel
   populated_tail[9L] <- paste0(populated_tail[9L], "keep this")
   write_excel(populated_tail)

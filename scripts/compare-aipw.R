@@ -12,7 +12,7 @@ prediction_checksum <- function(bytes) {
   unname(tools::md5sum(scratch))
 }
 
-read_csv_lines <- function(path, checksum = NULL) {
+read_csv_lines <- function(path, checksum = NULL, delimiter = ",") {
   unreadable <- function(condition) {
     stop("cannot read CSV file ", encodeString(path, quote = "'"), call. = FALSE)
   }
@@ -39,31 +39,33 @@ read_csv_lines <- function(path, checksum = NULL) {
   Encoding(lines) <- "UTF-8"
   bad <- which(!validUTF8(lines))[1L]
   if (!is.na(bad)) {
-    fields <- csv_fields(lines[bad], bad, use_bytes = TRUE)[[1L]]
+    fields <- csv_fields(lines[bad], bad, use_bytes = TRUE, delimiter = delimiter)[[1L]]
     column <- which(!validUTF8(fields))[1L]
     csv_error(bad, column, "invalid UTF-8. Save the CSV as UTF-8")
   }
   lines
 }
 
-csv_fields <- function(lines, line_numbers, use_bytes = FALSE) {
+csv_fields <- function(lines, line_numbers, use_bytes = FALSE, delimiter = ",") {
   # Keep final empty fields and let the quote-aware pattern consume a delimiter.
-  records <- paste0(lines, ",")
+  records <- paste0(lines, delimiter)
   has_quotes <- grepl('"', lines, fixed = TRUE, useBytes = use_bytes)
   fields <- vector("list", length(lines))
-  fields[!has_quotes] <- strsplit(records[!has_quotes], ",", fixed = TRUE, useBytes = use_bytes)
+  fields[!has_quotes] <- strsplit(records[!has_quotes], delimiter, fixed = TRUE, useBytes = use_bytes)
   if (!any(has_quotes)) return(fields)
 
   records <- records[has_quotes]
   line_numbers <- line_numbers[has_quotes]
   index_type <- if (use_bytes) "bytes" else "chars"
-  pattern <- '\\G(?:[ \t]*"(?:[^"]++|"")*+"[ \t]*|[^",]*),'
+  pattern <- sprintf('\\G(?:[ \t]*"(?:[^"]++|"")*+"[ \t]*|[^"%s]*)%s', delimiter, delimiter)
   matches <- gregexpr(pattern, records, perl = TRUE, useBytes = use_bytes)
   consumed <- vapply(matches, function(match) sum(pmax(0L, attr(match, "match.length"))), integer(1))
   bad <- which(consumed != nchar(records, type = index_type))[1L]
   if (!is.na(bad)) {
+    separator <- if (delimiter == ";") "semicolons" else "commas"
     csv_error(line_numbers[bad], sum(matches[[bad]] > 0L) + 1L,
-              "malformed CSV field. Use double quotes around values with commas and double any internal quotes")
+              paste("malformed CSV field. Use double quotes around values with", separator,
+                    "and double any internal quotes"))
   }
   fields[has_quotes] <- lapply(regmatches(records, matches), function(record) {
     substr(record, 1L, nchar(record, type = index_type) - 1L)
@@ -99,7 +101,7 @@ probabilities_near_one <- function(text, numbers) {
   numbers
 }
 
-numeric_column <- function(fields, name, line_numbers, role = name) {
+numeric_column <- function(fields, name, line_numbers, role = name, decimal_comma = FALSE) {
   values <- trimws(field_values(fields), whitespace = "[\\h\\v]")
   numeric_values <- values
   if (role == "a") {
@@ -111,11 +113,18 @@ numeric_column <- function(fields, name, line_numbers, role = name) {
   percent <- probability & endsWith(values, "%")
   numeric_values[percent] <- trimws(sub("%$", "", values[percent]), whitespace = "[\\h\\v]")
   column <- encodeString(name, quote = "'")
-  pattern <- "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
-  # A nonzero value beginning with a zero and a single comma looks like a decimal.
-  comma_decimal <- grepl("^[+-]?0+,[0-9]*[1-9][0-9]*(?:[eE][+-]?[0-9]+)?$", numeric_values, perl = TRUE)
-  number_text <- gsub(",", "", numeric_values, fixed = TRUE)
-  number_text[comma_decimal | !grepl(pattern, numeric_values, perl = TRUE)] <- NA_character_
+  if (decimal_comma) {
+    pattern <- "^[+-]?(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)(?:[eE][+-]?[0-9]+)?$"
+    invalid <- !grepl(pattern, numeric_values, perl = TRUE)
+    number_text <- sub(",", ".", numeric_values, fixed = TRUE)
+  } else {
+    pattern <- "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
+    # A nonzero value beginning with a zero and a single comma looks like a decimal.
+    comma_decimal <- grepl("^[+-]?0+,[0-9]*[1-9][0-9]*(?:[eE][+-]?[0-9]+)?$", numeric_values, perl = TRUE)
+    invalid <- comma_decimal | !grepl(pattern, numeric_values, perl = TRUE)
+    number_text <- gsub(",", "", numeric_values, fixed = TRUE)
+  }
+  number_text[invalid] <- NA_character_
   if (any(percent)) {
     # Pad the integer part and move the decimal point two places before rounding.
     padded <- sub("^([+-]?)([0-9]*)(?:\\.|(?=[eE]|$))", "\\100\\2.", number_text[percent], perl = TRUE)
@@ -134,7 +143,9 @@ numeric_column <- function(fields, name, line_numbers, role = name) {
                             predictor = "a numeric predictor", "the fitted outcome")
       csv_error(line_numbers[bad], column, paste("missing value. Supply", replacement))
     }
-    fix <- if (probability) {
+    fix <- if (decimal_comma) {
+      "Use a decimal comma, for example 1,24, and omit thousands separators"
+    } else if (probability) {
       "Use a decimal point, for example 0.0005 or 0.05%"
     } else {
       "Use a decimal point, for example 0.050, and quote numbers with thousands separators"
@@ -239,13 +250,16 @@ read_run_settings <- function(lines, numbers, sidecar = FALSE) {
 }
 
 read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, checksum = NULL,
-                           min_rows = 2L) {
-  lines <- read_csv_lines(path, checksum)
+                           min_rows = 2L, delimiter = ",") {
+  lines <- read_csv_lines(path, checksum, delimiter)
   line_numbers <- which(nzchar(trimws(lines)))
   if (!length(line_numbers)) csv_error(1L, 1L, "expected a CSV header")
   settings <- NULL
   first <- line_numbers[1L]
   if (allow_run && grepl("^Equal-loss run,[^,]*,,,,,,$", lines[first])) {
+    if (delimiter == ";") {
+      csv_error(first, 1L, "this CSV contains saved settings. Omit --input-format csv2")
+    }
     if (!is.null(checksum)) {
       csv_error(first, 1L, "this CSV already contains saved settings. Omit --run-record")
     }
@@ -266,12 +280,17 @@ read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, 
   header_line <- line_numbers[1L]
   # Delimiters inside quoted column names do not indicate the export format.
   unquoted_header <- gsub('"(?:[^"]++|"")*+"', "", lines[header_line], perl = TRUE)
-  if (grepl(";", unquoted_header, fixed = TRUE) && !grepl(",", unquoted_header, fixed = TRUE)) {
+  if (delimiter == "," && grepl(";", unquoted_header, fixed = TRUE) &&
+      !grepl(",", unquoted_header, fixed = TRUE)) {
     stop(sprintf(paste("The header at line %d uses semicolons as separators.",
                        "Re-export as a comma-separated CSV with a period as the decimal mark."),
                  header_line), call. = FALSE)
   }
-  fields <- csv_fields(lines[line_numbers], line_numbers)
+  if (delimiter == ";" && !grepl(";", unquoted_header, fixed = TRUE) &&
+      grepl(",", unquoted_header, fixed = TRUE)) {
+    csv_error(header_line, 1L, "expected a semicolon-separated header for --input-format csv2")
+  }
+  fields <- csv_fields(lines[line_numbers], line_numbers, delimiter = delimiter)
   labels <- field_values(fields[[1L]])
   header <- tolower(labels)
   unnamed <- !nzchar(header)
@@ -288,8 +307,8 @@ read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, 
   required_columns <- match(tolower(required), header)
   if (!is.null(alternate) && anyNA(required_columns)) {
     alternate_columns <- match(tolower(alternate), header)
-    # Preserve a complete long-name schema even if it has spare short-name columns.
-    if (anyNA(alternate_columns)) {
+    # For default CSV, preserve a complete long-name schema with spare short-name columns.
+    if (delimiter == ";" || anyNA(alternate_columns)) {
       missing_columns <- is.na(required_columns)
       required_columns[missing_columns] <- alternate_columns[missing_columns]
     } else {
@@ -335,11 +354,12 @@ read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, 
        required_columns = required_columns)
 }
 
-read_predictions <- function(path, run = NULL, scores = FALSE, id = NULL) {
+read_predictions <- function(path, run = NULL, scores = FALSE, id = NULL, csv2 = FALSE) {
   required <- names(prediction_fields)
   friendly <- unname(prediction_fields)
   table <- if (is.null(run)) {
-    read_csv_table(path, required, allow_run = TRUE, alternate = friendly)
+    read_csv_table(path, required, allow_run = TRUE, alternate = friendly,
+                   delimiter = if (csv2) ";" else ",")
   } else {
     read_csv_table(path, c(run$id, friendly), allow_run = TRUE, checksum = run$checksum)
   }
@@ -349,7 +369,7 @@ read_predictions <- function(path, run = NULL, scores = FALSE, id = NULL) {
   predictions <- setNames(lapply(seq_along(required), function(i) {
     index <- columns[i]
     label <- if (table$header[index] == required[i]) required[i] else table$labels[index]
-    numeric_column(table$data[, index], label, line_numbers[-1L], role = required[i])
+    numeric_column(table$data[, index], label, line_numbers[-1L], role = required[i], decimal_comma = csv2)
   }), required)
   if (!all(0:1 %in% predictions$a)) {
     stop("column 'a': include at least one control row (0) and one treated row (1)", call. = FALSE)
@@ -678,7 +698,8 @@ parse_prediction_output_options <- function(args, mode, allowed) {
   as.list(setNames(values, substring(keys, 3L)))
 }
 
-score_usage <- "       Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv> --output <scores.csv> [--id <column>]"
+score_usage <- paste("       Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv>",
+                     "--output <scores.csv> [--id <column>] [--input-format csv2]")
 
 write_scores <- function(input, options, data) {
   path <- options$output
@@ -746,6 +767,7 @@ if (report || scores) {
       cat(sub("^ +", "Usage: ", score_usage), "",
           "Write the original ID and each row's AIPW scores in outcome units.",
           "Use --id to select the ID when the CSV has extra columns.",
+          "Use --input-format csv2 for plain semicolon-separated predictions with decimal commas.",
           sep = "\n")
     }
     quit(save = "no", status = 0L)
@@ -767,10 +789,17 @@ if (report || scores) {
 }
 tryCatch({
   report_options <- if (report) parse_report_options(args[-1L])
-  score_options <- if (scores) parse_prediction_output_options(args[-1L], "--scores", c("--output", "--id"))
+  score_options <- if (scores) {
+    parse_prediction_output_options(args[-1L], "--scores", c("--output", "--id", "--input-format"))
+  }
+  input_format <- if (scores) score_options$`input-format` else report_options$`input-format`
+  if (!is.null(input_format) && input_format != "csv2") stop("use csv2 for --input-format")
+  if (!is.null(input_format) && !is.null(report_options$`run-record`)) {
+    stop("omit --input-format when using --run-record")
+  }
   run <- if (!is.null(report_options$`run-record`)) read_run_record(report_options$`run-record`)
   source(file.path(script_root(), "R", "fixed.R"))
-  data <- read_predictions(args[1L], run, scores, score_options$id)
+  data <- read_predictions(args[1L], run, scores, score_options$id, csv2 = identical(input_format, "csv2"))
   if (scores) {
     write_scores(args[1L], score_options, data)
     quit(save = "no", status = 0L)

@@ -6,13 +6,14 @@ prepare_help <- function() {
   cat("Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>",
       "       --output <path> --id <column>",
       "       --treatment <column> --probability <column> --outcome <column>",
-      "       (--date <column> --train <YYYY-MM> --holdout <YYYY-MM> | --folds <K>)",
+      "       (--date <column> --train <YYYY-MM> --holdout <YYYY-MM> [--date-order mdy|dmy] | --folds <K>)",
       "       --model-a '~ predictor' --model-b '~ predictor + another'",
        "       [--categorical <column>]",
        "       [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>",
        "        [--tolerance <difference>] [--run-record <settings.csv>]]", "",
       "Fit each formula separately in the control and treated training rows.",
       "Write a CSV of held-out predictions with the original IDs.",
+      "For month splits, year-last slash dates are month first unless you set --date-order dmy.",
       "With --folds, hold out each fold once and use all rows in the CSV.",
       "Use the recorded assignment probabilities between 0 and 1.",
       "Predictors are numeric unless listed with --categorical (repeat as needed).",
@@ -26,7 +27,8 @@ parse_prepare_options <- function(args) {
   keys <- args[seq_along(args) %% 2L == 1L]
   values <- args[seq_along(args) %% 2L == 0L]
   record_options <- c("campaign-id", "snapshot-date", "unit", "tolerance")
-  allowed <- paste0("--", c(prepare_options, "folds", "categorical", "format", record_options, "run-record"))
+  allowed <- paste0("--", c(prepare_options, "date-order", "folds", "categorical", "format",
+                           record_options, "run-record"))
   bad <- which(!keys %in% allowed | startsWith(values, "--") | !nzchar(trimws(values)))[1L]
   if (!is.na(bad)) stop("check option ", keys[bad], " and its value. See --prepare --help")
   keys <- substring(keys, 3L)
@@ -44,8 +46,11 @@ parse_prepare_options <- function(args) {
   saved_record <- intersect(c(setdiff(record_options, "unit"), "run-record"), keys)
   if (is.null(options$folds)) {
     validate_months(options$train, options$holdout)
+    if (!is.null(options$`date-order`) && !options$`date-order` %in% c("mdy", "dmy")) {
+      stop("use mdy or dmy for --date-order")
+    }
   } else {
-    conflicts <- intersect(c(prepare_month_options, saved_record), keys)
+    conflicts <- intersect(c(prepare_month_options, "date-order", saved_record), keys)
     if (length(conflicts)) stop("omit --", conflicts[1L], " with --folds")
     folds <- suppressWarnings(as.integer(options$folds))
     if (!grepl("^[0-9]+$", options$folds) || is.na(folds) || folds < 2L) {
@@ -65,17 +70,21 @@ parse_prepare_options <- function(args) {
 
 year_last_slash_date <- "^([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})$"
 
-experiment_months <- function(values, column, lines) {
+experiment_months <- function(values, column, lines, day_first = FALSE) {
   dates <- sub("^([0-9]{4}-[0-9]{2})$", "\\1-01", values)
   dates <- sub("^([0-9]{4})/([0-9]{1,2})/([0-9]{1,2})$", "\\1-\\2-\\3", dates)
-  dates <- sub(year_last_slash_date, "\\3-\\1-\\2", dates)
+  year_month_day <- if (day_first) "\\3-\\2-\\1" else "\\3-\\1-\\2"
+  dates <- sub(year_last_slash_date, year_month_day, dates)
   valid_shape <- grepl("^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}$", dates)
   dates <- as.Date(ifelse(valid_shape, dates, NA_character_), format = "%Y-%m-%d")
   bad <- which(is.na(dates))[1L]
   if (!is.na(bad)) {
-    csv_error(lines[bad], column,
-              paste("use a valid date. Use YYYY-MM, YYYY-MM-DD, YYYY/MM/DD or M/D/YYYY (month first).",
-                    "For day-first dates, re-export the column as YYYY-MM-DD."))
+    fix <- if (day_first) {
+      "D/M/YYYY (day first). For month-first slash dates, use --date-order mdy."
+    } else {
+      "M/D/YYYY (month first). For day-first dates, re-export the column as YYYY-MM-DD."
+    }
+    csv_error(lines[bad], column, paste("use a valid date. Use YYYY-MM, YYYY-MM-DD, YYYY/MM/DD or", fix))
   }
   format(dates, "%Y-%m")
 }
@@ -83,18 +92,25 @@ experiment_months <- function(values, column, lines) {
 experiment_month_rows <- function(table, date_column, options) {
   label <- encodeString(table$labels[date_column], quote = "'")
   date_values <- field_values(table$data[, date_column])
-  months <- experiment_months(date_values, label, table$lines[-1L])
+  day_first <- identical(options$`date-order`, "dmy")
+  months <- experiment_months(date_values, label, table$lines[-1L], day_first)
   periods <- c(train = "training", holdout = "holdout")
   for (option in names(periods)) {
     month <- options[[option]]
     if (month %in% months) next
     slash_dates <- date_values[grepl(year_last_slash_date, date_values)]
-    swapped_months <- format(as.Date(slash_dates, format = "%d/%m/%Y"), "%Y-%m")
+    swapped_order <- if (day_first) "%m/%d/%Y" else "%d/%m/%Y"
+    swapped_months <- format(as.Date(slash_dates, format = swapped_order), "%Y-%m")
     fix <- paste0("Check --", option)
     if (month %in% swapped_months) {
-      fix <- paste("Some dates would fall in", month, "if read day first.",
-                   "Slash dates ending in the year are read month first.",
-                   "For day-first dates, re-export the column as YYYY-MM-DD.")
+      fix <- if (day_first) {
+        paste("Some dates would fall in", month, "if read month first.",
+              "Use --date-order mdy for month-first slash dates.")
+      } else {
+        paste("Some dates would fall in", month, "if read day first.",
+              "Slash dates ending in the year are read month first.",
+              "For day-first dates, re-export the column as YYYY-MM-DD.")
+      }
     }
     csv_error(table$lines[1L], label, paste("no rows for the", periods[[option]], "month.", fix))
   }

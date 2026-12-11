@@ -80,6 +80,85 @@ test_compare_aipw <- function() {
   stopifnot("a complete long-name schema still permits a spare short-name column" =
               identical(run(details_args), short_result))
 
+  parcel_header <- c("Parcel ID", "Y", "Treatment assigned", "Q", "Model A control prediction",
+                     "m1_a", "m0_b", "m1_b", "Assignment probability", '"Extra; notes"')
+  parcel_rows <- c(
+    '000017;1,240;FALSE;40,0%;1,20;2,10;1,25;2,05;unused;ok',
+    '"000018;Montr\u00e9al";2,600;TRUE;,6;1,30;2,50;1,35;2,57;unused;"Closed ""ok"""',
+    '000019;1,360;0;4,0e-1;1,40;2,10;1,37;2,20;unused;ok',
+    '000020;2,520;1;60\u202f%;1,30;2,60;1,32;2,54;unused;ok'
+  )
+  csv2 <- c(paste(parcel_header, collapse = ";"), parcel_rows)
+  write_csv2 <- function(lines) {
+    writeBin(charToRaw(enc2utf8(paste0("\ufeff", paste(lines, collapse = "\r\n"), "\r\n"))), input)
+  }
+  parcel_scores <- "../parcel scores.csv"
+  parcel_report <- "../parcel report.md"
+  parcel_score_args <- c("--scores", input, "--id", "Parcel ID", "--output", parcel_scores)
+  parcel_report_args <- c("--report", input, "--output", parcel_report, "--unit", "minutes per parcel",
+                          "--holdout", "2026-W49", "--holdout-method", "Frozen prediction models",
+                          "--model-a-version", "route-v1", "--model-b-version", "route-v2")
+  csv2_option <- c("--input-format", "csv2")
+  write_csv2(csv2)
+  score_csv2 <- run(c(parcel_score_args, csv2_option))
+  report_csv2 <- run(c(parcel_report_args, csv2_option))
+  if (score_csv2$status != 0L || report_csv2$status != 0L) {
+    stop(paste(c("explicit CSV2 report and scores read the original parcel export",
+                 sprintf("--scores exit %d: %s", score_csv2$status, score_csv2$stderr),
+                 sprintf("--report exit %d: %s", report_csv2$status, report_csv2$stderr)), collapse = "\n"))
+  }
+  localized_scores <- readLines(parcel_scores, encoding = "UTF-8")
+  localized_report <- readLines(parcel_report, encoding = "UTF-8")
+  canonical <- c(paste(c(parcel_header[-10L], "notes"), collapse = ","),
+                 '000017,1.24,0,.4,1.20,2.10,1.25,2.05,unused,ok',
+                 '"000018;Montr\u00e9al",2.60,1,.6,1.30,2.50,1.35,2.57,unused,ok',
+                 '000019,1.36,0,.4,1.40,2.10,1.37,2.20,unused,ok',
+                 '000020,2.52,1,.6,1.30,2.60,1.32,2.54,unused,ok')
+  writeLines(enc2utf8(canonical), input, useBytes = TRUE)
+  stopifnot("CSV2 decimals, percentages and exponents equal canonical CSV predictions" =
+              identical(run(parcel_score_args), score_csv2) &&
+              identical(run(parcel_report_args), report_csv2) &&
+              identical(readLines(parcel_scores, encoding = "UTF-8"), localized_scores) &&
+              identical(readLines(parcel_report, encoding = "UTF-8"), localized_report) &&
+              startsWith(localized_scores[2L], '"000017",0.833333333333333') &&
+              startsWith(localized_scores[3L], '"000018;Montr\u00e9al",'))
+
+  long_csv2 <- csv2
+  long_csv2[1L] <- paste(c("Parcel ID", "Observed outcome", "Treatment assigned", "Q",
+                          "Model A control prediction", "Model A treatment prediction",
+                          "Model B control prediction", "Model B treatment prediction",
+                          "Assignment probability", '"Extra; notes"'), collapse = ";")
+  write_csv2(long_csv2)
+  stopifnot("CSV2 keeps the exact Q even when all long names are present" =
+              identical(run(c(parcel_score_args, csv2_option)), score_csv2) &&
+              identical(run(c(parcel_report_args, csv2_option)), report_csv2) &&
+              identical(readLines(parcel_scores, encoding = "UTF-8"), localized_scores) &&
+              identical(readLines(parcel_report, encoding = "UTF-8"), localized_report))
+
+  reject_csv2 <- function(lines, args, problem) {
+    write_csv2(lines)
+    result <- run(c(args, csv2_option))
+    stopifnot(result$status == 1L, length(result$stdout) == 0L, length(result$stderr) == 1L,
+              grepl(problem, result$stderr, fixed = TRUE),
+              identical(readLines(parcel_scores, encoding = "UTF-8"), localized_scores),
+              identical(readLines(parcel_report, encoding = "UTF-8"), localized_report))
+  }
+  for (bad_outcome in c("1.240", "1.234,56", "1\u202f240,00")) {
+    wrong_number <- csv2
+    wrong_number[2L] <- sub("1,240", bad_outcome, wrong_number[2L], fixed = TRUE)
+    reject_csv2(wrong_number, parcel_report_args,
+                "line 2, column 'y': expected a finite number. Use a decimal comma")
+  }
+  missing_probability <- csv2
+  missing_probability[2L] <- sub("40,0%", "", missing_probability[2L], fixed = TRUE)
+  reject_csv2(missing_probability, parcel_score_args, "line 2, column 'q': missing value")
+  reject_csv2(csv2[1:2], parcel_score_args, "expected at least two data rows, found 1")
+  reject_csv2(canonical, parcel_score_args, "expected a semicolon-separated header")
+  reject_csv2(c("Equal-loss run,1,,,,,,", "", canonical), parcel_score_args,
+              "this CSV contains saved settings. Omit --input-format csv2")
+  reject_csv2(csv2, c("--report", input, "--output", parcel_report, "--run-record", "missing.csv"),
+              "omit --input-format when using --run-record")
+
   writeLines(sub(",.40,", ",0.000001,", one_large_weight, fixed = TRUE), input)
   concentrated <- run(c("--diagnostics", "--details", input))
   concentrated_report <- read.csv(text = paste(concentrated$stdout, collapse = "\n"))

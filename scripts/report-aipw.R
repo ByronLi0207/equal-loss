@@ -4,6 +4,7 @@ report_help <- function() {
       "Write one Markdown table for model A, model B and their paired difference.",
       "Use --run-record for the settings saved in a separate file during --prepare.",
       "If the prediction CSV contains settings, the report uses them directly.",
+      "Use --input-format csv2 for plain semicolon-separated predictions with decimal commas.",
       "Without saved settings, supply --unit, --train, --holdout, --model-a and --model-b.",
       "For external predictions, supply --unit, --holdout, --holdout-method, --model-a-version and --model-b-version. Optionally set --train.",
       "Use YYYY-MM or YYYY-Www for the external holdout. Optional training must use the same format.",
@@ -16,7 +17,7 @@ report_settings <- c("unit", "train", "holdout", "model-a", "model-b")
 report_provenance <- c("holdout-method", "model-a-version", "model-b-version")
 
 parse_report_options <- function(args) {
-  allowed <- paste0("--", c("output", report_settings, report_provenance, "tolerance", "run-record"))
+  allowed <- paste0("--", c("output", report_settings, report_provenance, "tolerance", "run-record", "input-format"))
   options <- parse_prediction_output_options(args, "--report", allowed)
   if (any(grepl("[\r\n]", options[setdiff(names(options), c("output", "run-record"))]))) {
     stop("put each report setting on one line")
