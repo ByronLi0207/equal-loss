@@ -374,7 +374,11 @@ Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.c
 A minus B is 105.781 (SE 55.2283, nominal 95% Wald interval [-2.46421, 214.027]). The interval includes zero.
 ```
 
-Use `--diagnostics` alone for the A minus B conclusion. Augmented inverse probability weighting (AIPW) combines predicted outcomes with the probabilities of receiving treatment. The estimate averages the difference between the two models' AIPW scores for each row. The standard error is the sample standard deviation of those differences divided by the square root of the sample size. See the [conditions for the interval](#interpret-the-intervals).
+Use `--diagnostics` to see how much the effect estimate changes when you switch from model B to model A on the same rows. Augmented inverse probability weighting (AIPW) combines predicted outcomes with the probabilities of receiving treatment. The paired estimate averages the two models' score differences across rows. The standard error is the sample standard deviation of those differences divided by the square root of the sample size. The interval describes uncertainty in the average score difference. See the [conditions for the interval](#interpret-the-intervals).
+
+When `q` is the true treatment assignment probability, both estimates are unbiased for the same average treatment effect under the causal assumptions and with outcome models trained without the rows they predict. The population A minus B difference is zero. A nonzero estimate reflects sampling variation, and an interval that excludes zero is a false positive.
+
+Compare held-out mean squared prediction error to judge outcome prediction accuracy. With known assignment probabilities, compare the individual effect standard errors or interval widths to judge precision. If the supplied probabilities are wrong, the paired difference can reflect unequal bias. Ranking the estimates by bias requires evidence beyond the paired comparison.
 
 ## Export the paired difference and weights
 
@@ -423,6 +427,8 @@ The help command exits with status 0. An input with only one treatment group exi
 ## Interpret the intervals
 
 The nominal 95% Wald intervals rely on independent observations and a reasonable normal approximation. A causal interpretation requires no unmeasured confounding and overlap between the treatment groups.
+
+The eight-row README example illustrates the output. With samples this small, Wald intervals can cover the true effect less often than the nominal 95%, even when the treatment assignment probabilities are correct.
 
 Out-of-sample fitting can still leave model bias and reduce coverage. See the [refitting results](../paper/method.md#sensitivity-to-the-near-tie-rule).
 
