@@ -95,10 +95,93 @@ numeric_column <- function(fields, name, line_numbers, role = name) {
   numbers
 }
 
-read_csv_table <- function(path, required) {
+run_labels <- c(source = "Source CSV", `campaign-id` = "Campaign ID", `snapshot-date` = "Snapshot date",
+                id = "ID column", date = "Date column", treatment = "Treatment column",
+                probability = "Probability column", outcome = "Outcome column",
+                categorical = "Categorical column", unit = "Outcome unit", train = "Training month",
+                holdout = "Holdout month", `model-a` = "Model A formula", `model-b` = "Model B formula",
+                tolerance = "Tolerance")
+run_version <- "1"
+prediction_fields <- c(y = "Observed outcome", a = "Treatment assigned", q = "Assignment probability",
+                       m0_a = "Model A control prediction", m1_a = "Model A treatment prediction",
+                       m0_b = "Model B control prediction", m1_b = "Model B treatment prediction")
+
+valid_snapshot <- function(value) {
+  grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", value) &&
+    !is.na(as.Date(value, format = "%Y-%m-%d"))
+}
+
+month_pattern <- "^[0-9]{4}-(0[1-9]|1[0-2])$"
+
+read_tolerance <- function(value) {
+  number <- suppressWarnings(as.numeric(value))
+  if (!grepl("^[+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$", trimws(value), perl = TRUE) ||
+      !is.finite(number) || (number == 0 && grepl("^[^eE]*[1-9]", value))) return(NA_real_)
+  number
+}
+
+tolerance_fix <- "use a finite nonnegative tolerance in outcome units with a decimal point"
+
+read_run_settings <- function(lines, numbers) {
+  fields <- csv_fields(lines, numbers)
+  settings <- list(categorical = character())
+  for (i in seq_along(fields)) {
+    values <- field_values(fields[[i]], preserve_quoted_spaces = TRUE)
+    if (length(values) != 8L || any(nzchar(values[3:8]))) {
+      csv_error(numbers[i], 1L, "expected one saved setting and its value. Use the original --prepare CSV")
+    }
+    label <- values[1L]
+    key <- names(run_labels)[match(label, run_labels)]
+    if (is.na(key)) csv_error(numbers[i], 1L, "unknown saved setting. Use the original --prepare CSV")
+    if (key != "categorical" && !is.null(settings[[key]])) {
+      csv_error(numbers[i], 1L, "duplicate saved setting. Use the original --prepare CSV")
+    }
+    value <- values[2L]
+    if (!nzchar(trimws(value))) csv_error(numbers[i], 2L, paste("supply a value for", label))
+    if (key == "snapshot-date" && !valid_snapshot(value)) {
+      csv_error(numbers[i], 2L, "use a valid snapshot date in YYYY-MM-DD format")
+    }
+    if (key %in% c("train", "holdout") && !grepl(month_pattern, value)) {
+      csv_error(numbers[i], 2L, paste("use YYYY-MM for", label))
+    }
+    if (key %in% c("model-a", "model-b") && !startsWith(trimws(value), "~")) {
+      csv_error(numbers[i], 2L, paste("use a formula starting with ~ for", label))
+    }
+    if (key == "tolerance" && is.na(read_tolerance(value))) csv_error(numbers[i], 2L, tolerance_fix)
+    settings[[key]] <- c(settings[[key]], value)
+  }
+  missing <- setdiff(names(run_labels), c(names(settings), "tolerance"))
+  if (length(missing)) {
+    csv_error(tail(numbers, 1L) + 1L, 1L,
+              paste0("missing saved setting '", run_labels[[missing[1L]]], "'. Use the original --prepare CSV"))
+  }
+  if (settings$train >= settings$holdout) {
+    holdout_row <- which(vapply(fields, function(row) field_values(row[1L]) == run_labels[["holdout"]], logical(1)))
+    csv_error(numbers[holdout_row], 2L, "use a holdout month after the training month")
+  }
+  settings
+}
+
+read_csv_table <- function(path, required, allow_run = FALSE) {
   lines <- read_csv_lines(path)
   line_numbers <- which(nzchar(trimws(lines)))
   if (!length(line_numbers)) csv_error(1L, 1L, "expected a CSV header")
+  settings <- NULL
+  first <- line_numbers[1L]
+  if (allow_run && grepl("^Equal-loss run,[^,]*,,,,,,$", lines[first])) {
+    if (lines[first] != paste0("Equal-loss run,", run_version, ",,,,,,")) {
+      csv_error(first, 2L, "unsupported run record version. Use a compatible version of equal-loss")
+    }
+    separator <- which(seq_along(lines) > first & !nzchar(trimws(lines)))[1L]
+    if (is.na(separator) || separator == first + 1L) {
+      csv_error(first + 1L, 1L, "expected saved settings followed by a blank line. Use the original --prepare CSV")
+    }
+    numbers <- seq.int(first + 1L, separator - 1L)
+    settings <- read_run_settings(lines[numbers], numbers)
+    line_numbers <- line_numbers[line_numbers > separator]
+    if (!length(line_numbers)) csv_error(separator + 1L, 1L, "expected a prediction header")
+    required <- c(tolower(settings$id), tolower(prediction_fields))
+  }
   fields <- csv_fields(lines[line_numbers], line_numbers)
   labels <- field_values(fields[[1L]])
   header <- tolower(labels)
@@ -123,20 +206,24 @@ read_csv_table <- function(path, required) {
     csv_error(tail(line_numbers, 1L) + 1L, 1L, "expected at least two data rows")
   }
   data <- matrix(unlist(fields[-1L], use.names = FALSE), ncol = length(header), byrow = TRUE)
-  list(data = data, header = header, labels = labels, lines = line_numbers)
+  list(data = data, header = header, labels = labels, lines = line_numbers, settings = settings)
 }
 
 read_predictions <- function(path) {
-  required <- c("y", "a", "q", "m0_a", "m1_a", "m0_b", "m1_b")
-  table <- read_csv_table(path, required)
+  required <- names(prediction_fields)
+  table <- read_csv_table(path, required, allow_run = TRUE)
+  columns <- if (is.null(table$settings)) required else tolower(prediction_fields)
   line_numbers <- table$lines
-  predictions <- setNames(lapply(required, function(name) {
-    numeric_column(table$data[, match(name, table$header)], name, line_numbers[-1L])
+  predictions <- setNames(lapply(seq_along(required), function(i) {
+    index <- match(columns[i], table$header)
+    label <- if (is.null(table$settings)) required[i] else table$labels[index]
+    numeric_column(table$data[, index], label, line_numbers[-1L], role = required[i])
   }), required)
   if (!all(0:1 %in% predictions$a)) {
     stop("column 'a': include at least one control row (0) and one treated row (1)", call. = FALSE)
   }
   attr(predictions, "line_numbers") <- line_numbers[-1L]
+  attr(predictions, "run_settings") <- table$settings
   predictions
 }
 
@@ -271,7 +358,7 @@ weight_concentration_groups <- function(arms) {
   }, character(1))
 }
 
-print_diagnostics <- function(paired, arms, details) {
+print_diagnostics <- function(paired, arms, details, tolerance_note = NULL) {
   if (details) {
     arm_columns <- setdiff(names(arms[[1L]]), "weight_ess")
     statistics <- c(paired, unlist(lapply(arms, `[`, arm_columns)),
@@ -280,10 +367,15 @@ print_diagnostics <- function(paired, arms, details) {
     cat(paste(columns, collapse = ","), paste(sprintf("%.15g", statistics), collapse = ","), sep = "\n")
   } else {
     excludes_zero <- paired["delta_ci_lower"] > 0 || paired["delta_ci_upper"] < 0
+    conclusion <- if (is.null(tolerance_note)) {
+      sprintf("The interval %s zero.", if (excludes_zero) "excludes" else "includes")
+    } else {
+      tolerance_note
+    }
     cat(sprintf(paste("A minus B is %.6g (SE %.6g, nominal 95%% Wald interval [%.6g, %.6g]).",
-                      "The interval %s zero."),
+                      "%s"),
                 paired["delta_ate"], paired["delta_se"], paired["delta_ci_lower"],
-                paired["delta_ci_upper"], if (excludes_zero) "excludes" else "includes"), "\n", sep = "")
+                paired["delta_ci_upper"], conclusion), "\n", sep = "")
   }
 }
 
@@ -299,7 +391,6 @@ script_root <- function() {
 }
 
 validate_months <- function(train, holdout) {
-  month_pattern <- "^[0-9]{4}-(0[1-9]|1[0-2])$"
   if (!all(grepl(month_pattern, c(train, holdout))) || train >= holdout) {
     stop("use YYYY-MM for --train and --holdout, with training before holdout")
   }
@@ -378,6 +469,7 @@ tryCatch({
   report_options <- if (report) parse_report_options(args[-1L])
   source(file.path(script_root(), "R", "fixed.R"))
   data <- read_predictions(args[1L])
+  if (report) report_options <- apply_report_settings(report_options, attr(data, "run_settings"))
   if (diagnostics || report) paired <- paired_statistics(data)
   if (!diagnostics) {
     comparisons <- vapply(c("a", "b"), function(candidate) {
@@ -387,8 +479,9 @@ tryCatch({
   arms <- list(control = arm_statistics(data, 0), treated = arm_statistics(data, 1))
   weight_warnings <- weight_concentration_groups(arms)
   if (report) {
-    write_model_report(args[1L], report_options, comparisons, paired, arms, weight_warnings)
-    print_diagnostics(paired, arms, FALSE)
+    tolerance_note <- paired_tolerance_note(paired, report_options$tolerance)
+    write_model_report(args[1L], report_options, comparisons, paired, arms, weight_warnings, tolerance_note)
+    print_diagnostics(paired, arms, FALSE, tolerance_note)
     cat("Wrote ", report_options$output, ".\n", sep = "")
     if (length(weight_warnings)) {
       cat("Warning: concentrated weights. See the report for details.\n", file = stderr())

@@ -37,7 +37,7 @@ Wrote crm-aipw.csv.
 
 The CSV keeps the original ID, observed outcome `y`, treatment `a`, assignment probability `q` and the four predictions. In `m0_a` and `m1_a`, `0` means control, `1` means treated and `_a` means model A. The `_b` columns are for model B. Import IDs as text to keep leading zeros.
 
-Keep the preparation command and the outcome unit with the CSV for reference. Older commands may still pass `--unit` and `--format csv`.
+For this plain prediction CSV, keep the preparation command and outcome unit for reference. To save them in the CSV, [save experiment settings for a monthly report](#save-experiment-settings-for-a-monthly-report). Older commands may still pass `--unit` and `--format csv`.
 
 To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and M/D/YYYY. Blank lines, surrounding header spaces and case differences are accepted. Put column names with internal spaces in backticks inside the formula. Use a decimal point and quote thousands separators in the CSV.
 
@@ -66,11 +66,14 @@ Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>
        --train <YYYY-MM> --holdout <YYYY-MM>
        --model-a '~ predictor' --model-b '~ predictor + another'
        [--categorical <column>]
+       [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>
+        [--tolerance <difference>]]
 
 Fit each formula separately in the control and treated training rows.
 Write a CSV of held-out predictions with the original IDs.
 Use the recorded assignment probabilities between 0 and 1.
 Predictors are numeric unless listed with --categorical (repeat as needed).
+Set the campaign ID, snapshot date and unit together to save the report settings in the CSV.
 ```
 
 ## Write a monthly Markdown report
@@ -137,14 +140,83 @@ Rscript --vanilla scripts/compare-aipw.R --report --help
 
 ```text
 Usage: Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv>
-       --output <report.md> --unit <outcome unit>
-       --train <YYYY-MM> --holdout <YYYY-MM>
-       --model-a '~ predictor' --model-b '~ predictor + another'
+       --output <report.md> [--tolerance <difference>]
 
 Write one Markdown table for model A, model B and their paired difference.
-Use the months, outcome unit and formulas from the prediction preparation.
+The report uses the settings saved in the prediction CSV during --prepare.
+For a plain prediction CSV, supply --unit, --train, --holdout, --model-a and --model-b.
+Set --tolerance in outcome units to judge the paired interval against a symmetric range.
 The report lists any groups with concentrated weights below the table.
 ```
+
+## Save experiment settings for a monthly report
+
+The [synthetic retention experiment](../examples/retention.csv) has 96 members. September is for training and October is held out. The offer probabilities are 0.25 for email, 0.50 for SMS and 0.75 for app push. The 30-day net margin already subtracts the coupon cost. Model B adds app sessions measured before assignment.
+
+Set the campaign ID, export snapshot date and outcome unit during preparation. Use a tolerance agreed before reviewing the results. Here the team wants to keep changes within 0.50 CAD per customer. The report reads the saved settings directly from the prediction CSV.
+
+```sh
+mkdir -p .work
+train_month=2026-09
+holdout_month=2026-10
+model_a='~ prior_margin_30d_cad + prior_orders_30d + crm_channel'
+model_b="$model_a + app_sessions_30d"
+
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/retention.csv \
+  --output .work/retention-predictions.csv --id loyalty_id --date assignment_date \
+  --treatment offer_assigned --probability offer_probability --outcome margin_30d_cad \
+  --categorical crm_channel --train "$train_month" --holdout "$holdout_month" \
+  --model-a "$model_a" --model-b "$model_b" \
+  --campaign-id RETENTION-OCT-26 --snapshot-date 2026-12-02 \
+  --unit 'CAD per customer' --tolerance 0.50
+
+Rscript --vanilla scripts/compare-aipw.R --report .work/retention-predictions.csv \
+  --output .work/retention-report.md
+```
+
+```text
+Prepared predictions for 48 held-out rows using 48 training rows.
+Wrote .work/retention-predictions.csv.
+A minus B is -0.248165 (SE 0.31759, nominal 95% Wald interval [-0.870631, 0.3743]). The paired interval crosses a tolerance boundary.
+Wrote .work/retention-report.md.
+```
+
+The report contains the following Markdown.
+
+```markdown
+# Held-out model comparison
+
+- Prediction file: `retention-predictions.csv`
+- Source CSV: `examples/retention.csv`
+- Campaign ID: `RETENTION-OCT-26`
+- Snapshot date: 2026-12-02
+- Column mapping: ID `loyalty_id`, date `assignment_date`, treatment `offer_assigned`, probability `offer_probability`, outcome `margin_30d_cad`
+- Categorical predictors: `crm_channel`
+- Run record version: 1
+- Outcome unit: `CAD per customer`. Mean squared prediction error uses squared outcome units.
+- Training month: 2026-09
+- Holdout month: 2026-10
+- Holdout rows: 48 (20 control, 28 treated)
+- Model A formula: `~ prior_margin_30d_cad + prior_orders_30d + crm_channel`
+- Model B formula: `~ prior_margin_30d_cad + prior_orders_30d + crm_channel + app_sessions_30d`
+- Tolerance range: [-0.50, 0.50]
+
+| Model | Estimated effect | Nominal 95% Wald interval | Mean squared prediction error |
+| --- | ---: | ---: | ---: |
+| A | 0.729484 | [-1.68168, 3.14065] | 17.4723 |
+| B | 0.977649 | [-1.26637, 3.22167] | 13.088 |
+| A minus B | -0.248165 | [-0.870631, 0.3743] | N/A |
+
+The paired interval crosses a tolerance boundary.
+```
+
+The decision uses the unrounded paired interval. Within tolerance means both endpoints lie inside or on the limits. Entirely outside means the interval shares no values with the tolerance range. Otherwise it crosses a boundary. Here the lower endpoint is below -0.50, so the interval does not establish that the change is small enough.
+
+Archive the original export with the prediction CSV and report. The report records the source path as passed to `--prepare`. To use another month pair from the same export, change the two month variables and rerun both commands. For a new export, update its path, campaign ID and snapshot date as needed.
+
+The prediction CSV starts with the saved settings, a blank line and then the header and data. Treatment assigned is 1 for an offer and 0 for control. In Excel, import the ID column as text to keep leading zeros such as `00000049`. For analysis in R, skip the settings and start at the prediction header. The comparison and diagnostics commands detect the header automatically.
+
+`--tolerance` is optional and takes a nonnegative number. If the prediction CSV has no saved tolerance, `--report` can take one. A plain prediction CSV still needs the unit, months and formulas on the report command.
 
 ## Export the comparison as CSV
 

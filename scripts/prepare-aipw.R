@@ -7,11 +7,14 @@ prepare_help <- function() {
       "       --treatment <column> --probability <column> --outcome <column>",
       "       --train <YYYY-MM> --holdout <YYYY-MM>",
       "       --model-a '~ predictor' --model-b '~ predictor + another'",
-      "       [--categorical <column>]", "",
+       "       [--categorical <column>]",
+       "       [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>",
+       "        [--tolerance <difference>]]", "",
       "Fit each formula separately in the control and treated training rows.",
       "Write a CSV of held-out predictions with the original IDs.",
       "Use the recorded assignment probabilities between 0 and 1.",
       "Predictors are numeric unless listed with --categorical (repeat as needed).",
+       "Set the campaign ID, snapshot date and unit together to save the report settings in the CSV.",
       sep = "\n")
 }
 
@@ -19,7 +22,8 @@ parse_prepare_options <- function(args) {
   if (length(args) %% 2L != 0L) stop("give each option a value. See --prepare --help")
   keys <- args[seq_along(args) %% 2L == 1L]
   values <- args[seq_along(args) %% 2L == 0L]
-  allowed <- paste0("--", c(prepare_options, "categorical", "format", "unit"))
+  record_options <- c("campaign-id", "snapshot-date", "unit", "tolerance")
+  allowed <- paste0("--", c(prepare_options, "categorical", "format", record_options))
   bad <- which(!keys %in% allowed | startsWith(values, "--") | !nzchar(trimws(values)))[1L]
   if (!is.na(bad)) stop("check option ", keys[bad], " and its value. See --prepare --help")
   keys <- substring(keys, 3L)
@@ -34,6 +38,13 @@ parse_prepare_options <- function(args) {
   }
   if (!is.null(options$format) && options$format != "csv") stop("set --format to csv")
   validate_months(options$train, options$holdout)
+  if (any(record_options[record_options != "unit"] %in% keys)) {
+    missing <- setdiff(record_options[1:3], keys)
+    if (length(missing)) stop("supply --", missing[1L], " to save the report settings")
+    if (any(grepl("[\r\n]", values[keys != "output"]))) stop("put each saved setting on one line")
+    if (!valid_snapshot(options$`snapshot-date`)) stop("use a valid --snapshot-date in YYYY-MM-DD format")
+    if (!is.null(options$tolerance) && is.na(read_tolerance(options$tolerance))) stop(tolerance_fix)
+  }
   options
 }
 
@@ -98,7 +109,7 @@ predict_experiment <- function(formula, variables, data, outcome, training, hold
   predicted
 }
 
-write_experiment <- function(result, path, input) {
+write_experiment <- function(result, path, input, settings = NULL) {
   check_output_path(path, input)
   quote_csv <- function(value) paste0('"', gsub('"', '""', value, fixed = TRUE), '"')
   columns <- lapply(result, function(column) {
@@ -109,8 +120,16 @@ write_experiment <- function(result, path, input) {
     text[rounded] <- sprintf("%.17g", column[rounded])
     text
   })
-  lines <- c(paste0("\ufeff", paste(quote_csv(names(result)), collapse = ",")),
+  preamble <- character()
+  if (!is.null(settings)) {
+    settings <- settings[names(run_labels)]
+    labels <- rep(unname(run_labels), lengths(settings))
+    preamble <- c(paste0("Equal-loss run,", run_version, ",,,,,,"),
+                  paste0(quote_csv(labels), ",", quote_csv(unlist(settings, use.names = FALSE)), ",,,,,,"), "")
+  }
+  lines <- c(preamble, paste(quote_csv(names(result)), collapse = ","),
              do.call(paste, c(unname(columns), sep = ",")))
+  lines[1L] <- paste0("\ufeff", lines[1L])
   write_output_lines(lines, path)
 }
 
@@ -132,8 +151,9 @@ prepare_experiment <- function(input, options) {
   fields <- table$data
   lines <- table$lines[-1L]
   label <- function(index) encodeString(table$labels[index], quote = "'")
-  predicted_columns <- c("y", "a", "q", "m0_a", "m1_a", "m0_b", "m1_b")
-  if (columns["id"] %in% predicted_columns) {
+  recorded <- !is.null(options$`campaign-id`)
+  predicted_columns <- if (recorded) unname(prediction_fields) else names(prediction_fields)
+  if (columns["id"] %in% tolower(predicted_columns)) {
     csv_error(table$lines[1L], label(idx[1L]), "this name is used in the output. Rename the ID column")
   }
   months <- experiment_months(field_values(fields[, idx[2L]]), label(idx[2L]), lines)
@@ -185,7 +205,16 @@ prepare_experiment <- function(input, options) {
         holdout, lines, labels, LETTERS[model], c("control", "treated")[arm + 1L])
     }
   }
-  write_experiment(result, options$output, input)
+  settings <- NULL
+  if (recorded) {
+    if (grepl("[\r\n]", input)) stop("use a source CSV path on one line")
+    settings <- options
+    settings$source <- input
+    settings[c("id", "date", "treatment", "probability", "outcome")] <- as.list(table$labels[idx])
+    settings$categorical <- table$labels[match(unique(categorical), table$header)]
+    names(result)[-1L] <- predicted_columns
+  }
+  write_experiment(result, options$output, input, settings)
   cat(sprintf("Prepared predictions for %d held-out rows using %d training rows.\n",
               length(holdout), length(training)))
   cat("Wrote ", options$output, ".\n", sep = "")

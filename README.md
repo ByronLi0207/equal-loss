@@ -49,7 +49,7 @@ For the job-training case, follow the linked setup first.
 | [Write a monthly report](docs/usage.md#write-a-monthly-markdown-report) | Run the two commands in the linked section: `--prepare` on `examples/crm-margin.csv`, then `--report`. |
 | [Compare job-training models](docs/case-nsw.md#prepare-the-input) | `Rscript --vanilla scripts/compare-aipw.R .work/nsw-case/nsw-aipw.csv` |
 
-The [usage guide](docs/usage.md) shows how to [export the paired difference and weight diagnostics](docs/usage.md#export-the-paired-difference-and-weights) and lists all [command options](docs/usage.md#see-command-options).
+The [usage guide](docs/usage.md) shows how to [export the paired difference and weight diagnostics](docs/usage.md#export-the-paired-difference-and-weights) or [save experiment settings for a monthly report](docs/usage.md#save-experiment-settings-for-a-monthly-report) and lists all [command options](docs/usage.md#see-command-options).
 
 ## Input format
 
