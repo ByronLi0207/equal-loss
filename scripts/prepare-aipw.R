@@ -1,20 +1,22 @@
 prepare_options <- c("output", "id", "date", "treatment", "probability", "outcome",
                      "train", "holdout", "model-a", "model-b")
+prepare_month_options <- c("date", "train", "holdout")
 
 prepare_help <- function() {
   cat("Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>",
-      "       --output <path> --id <column> --date <column>",
+      "       --output <path> --id <column>",
       "       --treatment <column> --probability <column> --outcome <column>",
-      "       --train <YYYY-MM> --holdout <YYYY-MM>",
+      "       (--date <column> --train <YYYY-MM> --holdout <YYYY-MM> | --folds <K>)",
       "       --model-a '~ predictor' --model-b '~ predictor + another'",
        "       [--categorical <column>]",
        "       [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>",
        "        [--tolerance <difference>] [--run-record <settings.csv>]]", "",
       "Fit each formula separately in the control and treated training rows.",
       "Write a CSV of held-out predictions with the original IDs.",
+      "With --folds, hold out each fold once and use all rows in the CSV.",
       "Use the recorded assignment probabilities between 0 and 1.",
       "Predictors are numeric unless listed with --categorical (repeat as needed).",
-       "Set the campaign ID, snapshot date and unit together to save the report settings.",
+       "In month mode, set the campaign ID, snapshot date and unit together to save report settings.",
        "Use --run-record to save settings separately and start the predictions CSV with its header.",
       sep = "\n")
 }
@@ -24,13 +26,14 @@ parse_prepare_options <- function(args) {
   keys <- args[seq_along(args) %% 2L == 1L]
   values <- args[seq_along(args) %% 2L == 0L]
   record_options <- c("campaign-id", "snapshot-date", "unit", "tolerance")
-  allowed <- paste0("--", c(prepare_options, "categorical", "format", record_options, "run-record"))
+  allowed <- paste0("--", c(prepare_options, "folds", "categorical", "format", record_options, "run-record"))
   bad <- which(!keys %in% allowed | startsWith(values, "--") | !nzchar(trimws(values)))[1L]
   if (!is.na(bad)) stop("check option ", keys[bad], " and its value. See --prepare --help")
   keys <- substring(keys, 3L)
   single <- keys[keys != "categorical"]
   if (anyDuplicated(single)) stop("set --", single[anyDuplicated(single)], " once")
-  missing <- setdiff(prepare_options, keys)
+  required <- if ("folds" %in% keys) setdiff(prepare_options, prepare_month_options) else prepare_options
+  missing <- setdiff(required, keys)
   if (length(missing)) stop("supply --", missing[1L], ". See --prepare --help")
   options <- as.list(setNames(values[keys != "categorical"], single))
   options$categorical <- values[keys == "categorical"]
@@ -38,8 +41,19 @@ parse_prepare_options <- function(args) {
     stop("put each formula on one line")
   }
   if (!is.null(options$format) && options$format != "csv") stop("set --format to csv")
-  validate_months(options$train, options$holdout)
-  if (any(c(setdiff(record_options, "unit"), "run-record") %in% keys)) {
+  saved_record <- intersect(c(setdiff(record_options, "unit"), "run-record"), keys)
+  if (is.null(options$folds)) {
+    validate_months(options$train, options$holdout)
+  } else {
+    conflicts <- intersect(c(prepare_month_options, saved_record), keys)
+    if (length(conflicts)) stop("omit --", conflicts[1L], " with --folds")
+    folds <- suppressWarnings(as.integer(options$folds))
+    if (!grepl("^[0-9]+$", options$folds) || is.na(folds) || folds < 2L) {
+      stop("set --folds to an integer of at least 2")
+    }
+    options$folds <- folds
+  }
+  if (length(saved_record)) {
     missing <- setdiff(record_options[1:3], keys)
     if (length(missing)) stop("supply --", missing[1L], " to save the report settings")
     if (any(grepl("[\r\n]", values[keys != "output"]))) stop("put each saved setting on one line")
@@ -64,6 +78,66 @@ experiment_months <- function(values, column, lines) {
                     "For day-first dates, re-export the column as YYYY-MM-DD."))
   }
   format(dates, "%Y-%m")
+}
+
+experiment_month_rows <- function(table, date_column, options) {
+  label <- encodeString(table$labels[date_column], quote = "'")
+  date_values <- field_values(table$data[, date_column])
+  months <- experiment_months(date_values, label, table$lines[-1L])
+  periods <- c(train = "training", holdout = "holdout")
+  for (option in names(periods)) {
+    month <- options[[option]]
+    if (month %in% months) next
+    slash_dates <- date_values[grepl(year_last_slash_date, date_values)]
+    swapped_months <- format(as.Date(slash_dates, format = "%d/%m/%Y"), "%Y-%m")
+    fix <- paste0("Check --", option)
+    if (month %in% swapped_months) {
+      fix <- paste("Some dates would fall in", month, "if read day first.",
+                   "Slash dates ending in the year are read month first.",
+                   "For day-first dates, re-export the column as YYYY-MM-DD.")
+    }
+    csv_error(table$lines[1L], label, paste("no rows for the", periods[[option]], "month.", fix))
+  }
+  list(training = which(months == options$train), holdout = which(months == options$holdout))
+}
+
+prepare_column_indices <- function(table, columns) {
+  keys <- tolower(trimws(columns))
+  indices <- match(keys, table$header)
+  header_aliases <- gsub("[ _-]+", "_", table$header)
+  for (i in which(is.na(indices))) {
+    alias <- gsub("[ _-]+", "_", keys[i])
+    candidates <- which(header_aliases == alias)
+    if (length(candidates) > 1L) {
+      labels <- paste(encodeString(table$labels[candidates], quote = "'"), collapse = ", ")
+      csv_error(table$lines[1L], encodeString(columns[i], quote = "'"),
+                paste0("matches more than one header (", labels, "). Use the exact exported header."))
+    }
+    if (length(candidates) == 1L) indices[i] <- candidates
+  }
+  missing <- columns[is.na(indices)]
+  if (length(missing)) {
+    problem <- if (length(missing) == 1L) "required column is missing." else "required columns are missing."
+    available <- encodeString(table$labels[nzchar(table$labels)], quote = "'")
+    csv_error(table$lines[1L], encodeString(unique(trimws(missing)), quote = "'"),
+              paste0(problem, " Add the missing columns or rename existing headers to match.",
+                     " Available headers are ", paste(available, collapse = ", "), "."))
+  }
+  indices
+}
+
+experiment_folds <- function(treatment, folds) {
+  if (min(tabulate(treatment + 1L, nbins = 2L)) < folds) {
+    stop("use --folds no greater than the number of rows in the smaller treatment group")
+  }
+  # Shuffle within each arm before balancing. Use the same split for both models.
+  set.seed(2026L, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+  assignment <- integer(length(treatment))
+  for (arm in 0:1) {
+    rows <- which(treatment == arm)
+    assignment[rows[sample.int(length(rows))]] <- rep_len(seq_len(folds), length(rows))
+  }
+  assignment
 }
 
 prepare_formula <- function(text, label) {
@@ -151,68 +225,74 @@ write_experiment <- function(result, path, input, settings = NULL, run_record = 
 }
 
 prepare_experiment <- function(input, options) {
-  raw_columns <- unlist(options[c("id", "date", "treatment", "probability", "outcome")])
-  columns <- tolower(trimws(raw_columns))
-  if (anyDuplicated(columns)) stop("use different columns for ID, date, treatment, probability and outcome")
+  crossfit <- !is.null(options$folds)
+  roles <- c("id", if (!crossfit) "date", "treatment", "probability", "outcome")
+  raw_columns <- unlist(options[roles])
   formulas <- Map(prepare_formula, options[c("model-a", "model-b")], c("a", "b"))
   variables <- lapply(formulas, all.vars)
   predictors <- unique(unlist(variables, use.names = FALSE))
   predictor_keys <- tolower(trimws(predictors))
-  if (any(predictor_keys %in% c(columns, ".", ".experiment_outcome"))) {
+  if (any(predictor_keys %in% c(tolower(trimws(raw_columns)), ".", ".experiment_outcome"))) {
     stop("list the pre-treatment predictors in each formula. Leave out the ID, date, treatment, probability and outcome")
   }
-  categorical <- tolower(trimws(options$categorical))
-  if (any(!categorical %in% predictor_keys)) stop("use --categorical only for columns in a model formula")
-  required <- trimws(c(raw_columns, predictors))
-  table <- read_csv_table(input, required[!duplicated(c(columns, predictor_keys))])
-  idx <- match(columns, table$header)
-  fields <- table$data
-  lines <- table$lines[-1L]
+  table <- read_csv_table(input, character())
+  selected <- prepare_column_indices(table, c(raw_columns, predictors))
+  idx <- setNames(head(selected, length(raw_columns)), roles)
+  predictor_indices <- tail(selected, length(predictors))
+  if (anyDuplicated(idx)) stop("use different columns for ID, date, treatment, probability and outcome")
+  if (any(predictor_indices %in% idx)) {
+    stop("list the pre-treatment predictors in each formula. Leave out the ID, date, treatment, probability and outcome")
+  }
+  categorical <- unique(prepare_column_indices(table, options$categorical))
+  if (any(!categorical %in% predictor_indices)) stop("use --categorical only for columns in a model formula")
   label <- function(index) encodeString(table$labels[index], quote = "'")
   recorded <- !is.null(options$`campaign-id`)
   predicted_columns <- if (recorded) unname(prediction_fields) else names(prediction_fields)
-  if (columns["id"] %in% tolower(predicted_columns)) {
-    csv_error(table$lines[1L], label(idx[1L]), "this name is used in the output. Rename the ID column")
+  id_column <- idx[["id"]]
+  if (table$header[id_column] %in% tolower(predicted_columns)) {
+    csv_error(table$lines[1L], label(id_column), "this name is used in the output. Rename the ID column")
   }
-  date_values <- field_values(fields[, idx[2L]])
-  months <- experiment_months(date_values, label(idx[2L]), lines)
-  periods <- c(train = "training", holdout = "holdout")
-  for (option in names(periods)) {
-    month <- options[[option]]
-    if (month %in% months) next
-    slash_dates <- date_values[grepl(year_last_slash_date, date_values)]
-    swapped_months <- format(as.Date(slash_dates, format = "%d/%m/%Y"), "%Y-%m")
-    fix <- paste0("Check --", option)
-    if (month %in% swapped_months) {
-      fix <- paste("Some dates would fall in", month, "if read day first.",
-                   "Slash dates ending in the year are read month first.",
-                   "For day-first dates, re-export the column as YYYY-MM-DD.")
-    }
-    csv_error(table$lines[1L], label(idx[2L]), paste("no rows for the", periods[[option]], "month.", fix))
+  keep <- seq_len(nrow(table$data))
+  if (!crossfit) {
+    months <- experiment_month_rows(table, idx[["date"]], options)
+    keep <- sort(c(months$training, months$holdout))
   }
-  keep <- months %in% c(options$train, options$holdout)
-  fields <- fields[keep, , drop = FALSE]
-  lines <- lines[keep]
-  training <- which(months[keep] == options$train)
-  holdout <- which(months[keep] == options$holdout)
-  ids <- field_values(fields[, idx[1L]], preserve_quoted_spaces = TRUE)
+  fields <- table$data[keep, , drop = FALSE]
+  lines <- table$lines[keep + 1L]
+  ids <- field_values(fields[, id_column], preserve_quoted_spaces = TRUE)
   missing_id <- which(!nzchar(trimws(ids)))[1L]
-  if (!is.na(missing_id)) csv_error(lines[missing_id], label(idx[1L]), "supply an ID")
+  if (!is.na(missing_id)) csv_error(lines[missing_id], label(id_column), "supply an ID")
   duplicate <- anyDuplicated(ids)
-  if (duplicate) csv_error(lines[duplicate], label(idx[1L]), "use a unique ID across both months")
-  treatment <- numeric_column(fields[, idx[3L]], table$labels[idx[3L]], lines, role = "a")
-  q <- numeric_column(fields[, idx[4L]], table$labels[idx[4L]], lines, role = "assignment_probability")
-  y <- numeric_column(fields[, idx[5L]], table$labels[idx[5L]], lines, role = "y")
-  for (period in list(training, holdout)) {
-    if (!all(0:1 %in% treatment[period])) {
-      csv_error(lines[period[1L]], label(idx[3L]), "include both treatment groups in each month")
-    }
+  if (duplicate) {
+    scope <- if (crossfit) "across all rows" else "across both months"
+    csv_error(lines[duplicate], label(id_column), paste("use a unique ID", scope))
   }
-  predictor_indices <- match(predictor_keys, table$header)
+  treatment_column <- idx[["treatment"]]
+  treatment <- numeric_column(fields[, treatment_column], table$labels[treatment_column], lines, role = "a")
+  probability_column <- idx[["probability"]]
+  q <- numeric_column(fields[, probability_column], table$labels[probability_column], lines,
+                      role = "assignment_probability")
+  outcome_column <- idx[["outcome"]]
+  y <- numeric_column(fields[, outcome_column], table$labels[outcome_column], lines, role = "y")
+  if (crossfit) {
+    assignment <- experiment_folds(treatment, options$folds)
+    evaluation <- seq_along(ids)
+    holdouts <- split(evaluation, assignment)
+  } else {
+    monthly_training <- match(months$training, keep)
+    holdout <- match(months$holdout, keep)
+    for (period in list(monthly_training, holdout)) {
+      if (!all(0:1 %in% treatment[period])) {
+        csv_error(lines[period[1L]], label(treatment_column), "include both treatment groups in each month")
+      }
+    }
+    evaluation <- holdout
+    holdouts <- list(holdout)
+  }
   labels <- setNames(table$labels[predictor_indices], predictors)
   data <- setNames(lapply(seq_along(predictors), function(i) {
     field <- fields[, predictor_indices[i]]
-    if (!predictor_keys[i] %in% categorical) {
+    if (!predictor_indices[i] %in% categorical) {
       return(numeric_column(field, labels[i], lines, role = "predictor"))
     }
     value <- field_values(field)
@@ -222,28 +302,50 @@ prepare_experiment <- function(input, options) {
   }), predictors)
   data <- as.data.frame(data, check.names = FALSE)
   if (!length(data)) data <- data.frame(row.names = seq_along(lines))
-  result <- data.frame(id = ids[holdout], y = y[holdout], a = treatment[holdout], q = q[holdout])
-  names(result)[1L] <- table$labels[idx[1L]]
-  for (model in seq_along(formulas)) {
-    for (arm in 0:1) {
-      name <- paste0("m", arm, "_", letters[model])
-      result[[name]] <- predict_experiment(
-        formulas[[model]], variables[[model]], data, y, training[treatment[training] == arm],
-        holdout, lines, labels, LETTERS[model], c("control", "treated")[arm + 1L])
+  result <- data.frame(id = ids[evaluation], y = y[evaluation], a = treatment[evaluation], q = q[evaluation])
+  names(result)[1L] <- table$labels[id_column]
+  prediction_names <- setdiff(names(prediction_fields), c("y", "a", "q"))
+  predicted <- matrix(NA_real_, nrow = length(ids), ncol = length(prediction_names),
+                      dimnames = list(NULL, prediction_names))
+  for (fold in seq_along(holdouts)) {
+    training <- if (crossfit) which(assignment != fold) else monthly_training
+    holdout <- holdouts[[fold]]
+    for (model in seq_along(formulas)) {
+      for (arm in 0:1) {
+        name <- paste0("m", arm, "_", letters[model])
+        group <- c("control", "treated")[arm + 1L]
+        training_label <- if (crossfit) paste("fold", fold, group) else group
+        predicted[holdout, name] <- predict_experiment(
+          formulas[[model]], variables[[model]], data, y, training[treatment[training] == arm],
+          holdout, lines, labels, LETTERS[model], training_label)
+      }
     }
   }
+  result <- cbind(result, as.data.frame(predicted[evaluation, , drop = FALSE]))
   settings <- NULL
   if (recorded) {
     if (grepl("[\r\n]", input)) stop("use a source CSV path on one line")
     settings <- options
     settings$source <- input
-    settings[c("id", "date", "treatment", "probability", "outcome")] <- as.list(table$labels[idx])
-    settings$categorical <- table$labels[match(unique(categorical), table$header)]
+    settings[roles] <- as.list(table$labels[idx])
+    settings$categorical <- table$labels[categorical]
     names(result)[-1L] <- predicted_columns
   }
   write_experiment(result, options$output, input, settings, options$`run-record`)
-  cat(sprintf("Prepared predictions for %d held-out rows using %d training rows.\n",
-              length(holdout), length(training)))
+  if (crossfit) {
+    cat(sprintf("Prepared out-of-fold predictions for %d rows using %d folds.\n", length(ids), options$folds))
+  } else {
+    cat(sprintf("Prepared predictions for %d held-out rows using %d training rows.\n",
+                length(evaluation), length(monthly_training)))
+  }
+  if (crossfit || any(tolower(trimws(c(raw_columns, predictors))) != table$header[selected])) {
+    roles[roles == "id"] <- "ID"
+    mapping <- paste(roles, label(idx))
+    if (length(predictor_indices)) {
+      mapping <- c(mapping, paste("predictors", paste(label(unique(predictor_indices)), collapse = ", ")))
+    }
+    cat("Used columns: ", paste(mapping, collapse = ", "), ".\n", sep = "")
+  }
   cat("Wrote ", options$output, ".\n", sep = "")
   if (!is.null(options$`run-record`)) cat("Wrote ", options$`run-record`, ".\n", sep = "")
 }

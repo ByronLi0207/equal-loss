@@ -175,3 +175,66 @@ test_prepare_aipw <- function() {
 }
 
 test_prepare_aipw()
+
+test_crossfit_aipw <- function() {
+  input <- tempfile(tmpdir = ".work", fileext = ".csv")
+  output <- tempfile(tmpdir = ".work", fileext = ".csv")
+  stdout <- tempfile(tmpdir = ".work")
+  stderr <- tempfile(tmpdir = ".work")
+  on.exit(unlink(c(input, output, stdout, stderr)))
+  rows <- data.frame(
+    "Customer ID" = sprintf("%04d", 1:8),
+    "Offer Assigned" = c("FALSE", "TRUE", "fail", "pass", "false", "true", "FAIL", "PASS"),
+    "Offer_Probability" = rep(c("25%", "75%"), 4),
+    "Offer Probability" = "unused",
+    "Net Margin" = c(2, 12, 3, 16, 6, 20, 11, 25),
+    "Prior Spend" = rep(0:3, each = 2),
+    "Other export field" = "unused",
+    check.names = FALSE
+  )
+  write.csv(rows, input, row.names = FALSE)
+  args <- c("--prepare", input, "--folds", "2", "--output", output,
+            "--id", "Customer ID", "--treatment", "offer-assigned", "--probability", "offer_probability",
+            "--outcome", "Net Margin", "--model-a", "~ prior_spend", "--model-b", "~ 1")
+  run <- function(command) {
+    system2(file.path(R.home("bin"), "Rscript"),
+            c("--vanilla", shQuote(c("scripts/compare-aipw.R", command))), stdout = stdout, stderr = stderr)
+  }
+  status <- run(args)
+  if (status != 0L) stop(paste(readLines(stderr), collapse = "\n"), call. = FALSE)
+  summary <- readLines(stdout)
+  stopifnot(length(readLines(stderr)) == 0L,
+            identical(summary[1L], "Prepared out-of-fold predictions for 8 rows using 2 folds."),
+            grepl("ID 'Customer ID', treatment 'Offer Assigned', probability 'Offer_Probability', outcome 'Net Margin', predictors 'Prior Spend'",
+                  summary[2L], fixed = TRUE))
+  predictions <- read.csv(output, fileEncoding = "UTF-8-BOM", check.names = FALSE,
+                          colClasses = c("Customer ID" = "character"))
+  stopifnot(identical(names(predictions), c("Customer ID", "y", "a", "q", "m0_a", "m1_a", "m0_b", "m1_b")),
+            identical(predictions[["Customer ID"]], rows[["Customer ID"]]),
+            identical(predictions$a, rep(0:1, 4L)),
+            identical(predictions$q, rep(c(.25, .75), 4L)),
+            all(predictions$y == rows[["Net Margin"]]))
+
+  # Fold 1 trains on control x = 1, 3 and treated x = 1, 2. Fold 2 uses the complements.
+  fold <- c(1, 1, 2, 2, 1, 2, 2, 1)
+  x <- rows[["Prior Spend"]]
+  expected <- cbind(ifelse(fold == 1, 4 * x - 1, 2 * x + 2),
+                    ifelse(fold == 1, 4 * x + 12, 13 / 3 * x + 12),
+                    ifelse(fold == 1, 7, 4), ifelse(fold == 1, 18, 18.5))
+  stopifnot(max(abs(as.matrix(predictions[5:8]) - expected)) < 1e-10)
+
+  ambiguous <- rows
+  ambiguous[["Offer_Assigned"]] <- ambiguous[["Offer Assigned"]]
+  write.csv(ambiguous, input, row.names = FALSE)
+  stopifnot(run(args) == 1L, any(grepl("matches more than one header", readLines(stderr), fixed = TRUE)))
+  saved_output <- readBin(output, "raw", n = file.size(output))
+  write.csv(rows, input, row.names = FALSE)
+  for (folds in c("1", "5", "2.5")) {
+    invalid <- args
+    invalid[match("--folds", args) + 1L] <- folds
+    stopifnot(run(invalid) == 1L, any(grepl("--folds", readLines(stderr), fixed = TRUE)),
+              identical(readBin(output, "raw", n = file.size(output)), saved_output))
+  }
+}
+
+test_crossfit_aipw()

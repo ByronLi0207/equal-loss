@@ -43,7 +43,8 @@ Rscript --vanilla scripts/compare-aipw.R .work/star-case/star-aipw.csv
 ```text
 Estimated average treatment effects are 7.58307 for model A and 7.46233 for model B.
 Mean squared prediction errors are 2244.51 for model A and 2243.06 for model B.
-Nominal 95% intervals are [3.27973, 11.8864] for model A and [3.16588, 11.7588] for model B.
+Nominal 95% intervals are [3.27973, 11.8864] for model A and [3.16588, 11.7588] for model B. Width ratio (B/A) is 0.998398.
+Recommendation: prefer B for precision (0.16% narrower interval). The paired 95% interval includes zero.
 Compared 1892 rows (1017 control, 875 treated).
 See README.md for when to use these intervals. Use --details for the full CSV output.
 ```

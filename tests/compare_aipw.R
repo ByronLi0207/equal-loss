@@ -23,12 +23,24 @@ test_compare_aipw <- function() {
     list(status = status, stdout = readLines(stdout), stderr = readLines(stderr))
   }
 
-  campaign <- readLines("../../../examples/campaign-spend.csv")
+  campaign_path <- "../../../examples/campaign-spend.csv"
+  campaign <- readLines(campaign_path)
+  precision_summary <- run(campaign_path)
+  precision_csv <- read.csv(text = run(c("--details", campaign_path))$stdout)
+  interval_width <- with(precision_csv, ci_upper - ci_lower)
+  stopifnot("default comparison recommends the narrower interval and exports its width ratio" =
+              precision_summary$status == 0L &&
+              any(grepl("Width ratio (B/A) is 0.613401.", precision_summary$stdout, fixed = TRUE)) &&
+              "Recommendation: prefer B for precision (38.7% narrower interval). The paired 95% interval includes zero." %in%
+                precision_summary$stdout &&
+              isTRUE(all.equal(precision_csv$interval_width_ratio_to_a,
+                               interval_width / interval_width[1L], tolerance = 1e-13)))
+
   one_large_weight <- sub(",.25,", ",0.000001,", campaign, fixed = TRUE)
   writeLines(one_large_weight, input)
   comparison_warning <- run()
   stopifnot("comparison warns on a dominant weight" =
-              comparison_warning$status == 0L && length(comparison_warning$stdout) == 5L &&
+              comparison_warning$status == 0L && length(comparison_warning$stdout) == 6L &&
               length(comparison_warning$stderr) == 1L &&
               grepl(basename(input), comparison_warning$stderr, fixed = TRUE) &&
               grepl("treated", comparison_warning$stderr, fixed = TRUE) &&
@@ -71,7 +83,8 @@ test_compare_aipw <- function() {
             length(result$stdout) == 3L, length(list.files(all.files = TRUE, no.. = TRUE)) == 0L)
   comparison <- read.csv(text = paste(result$stdout, collapse = "\n"))
   stopifnot(identical(names(comparison),
-                      c("candidate", "n", "mse", "ate", "se", "ci_lower", "ci_upper", "q_min", "q_max")),
+                      c("candidate", "n", "mse", "ate", "se", "ci_lower", "ci_upper", "q_min", "q_max",
+                        "interval_width_ratio_to_a")),
             identical(comparison$candidate, c("a", "b")))
 
   y <- c(1300.25, 1575.5, 1350, 1800)
@@ -100,7 +113,8 @@ test_compare_aipw <- function() {
     mse <- sum(residuals^2) / n
     margin <- 1.959963984540054 * se
     expected <- c(n, mse, ate, se, ate - margin, ate + margin, range(q))
-    actual <- unlist(comparison[candidate, -1L], use.names = FALSE)
+    actual <- unlist(comparison[candidate, c("n", "mse", "ate", "se", "ci_lower", "ci_upper", "q_min", "q_max")],
+                     use.names = FALSE)
     stopifnot(isTRUE(all.equal(actual, expected, tolerance = 1e-10)))
   }
 
@@ -155,6 +169,13 @@ test_compare_aipw <- function() {
   paired_summary <- run(c("--diagnostics", input))
   stopifnot(paired_summary$status == 0L, length(paired_summary$stderr) == 0L,
             any(grepl("interval excludes zero", paired_summary$stdout, ignore.case = TRUE)))
+  paired_rows[1L] <- "0,0,.5,0,6,0,0"
+  writeLines(c(paired_header, paired_rows), input)
+  different <- run()
+  stopifnot("a paired interval excluding zero takes priority over a narrower model" =
+              different$status == 0L &&
+              "Recommendation: review the difference between estimates. The paired 95% interval excludes zero." %in%
+                different$stdout)
   paired_rows[1L] <- "0,0,.6,0,5,0,0"
   writeLines(c(paired_header, paired_rows), input)
   one_warning <- run(c("--diagnostics", input))
@@ -182,6 +203,26 @@ test_compare_aipw <- function() {
   }
   zero <- run_boundary(c("0,0,.5,0,0,0,0", "0,1,.5,0,0,0,0"))
   stopifnot(all(zero$n == 2L), all(zero[c("mse", "ate", "se", "ci_lower", "ci_upper")] == 0))
+  tie <- run()
+  stopifnot(tie$status == 0L, all(is.na(zero$interval_width_ratio_to_a)),
+            any(grepl("Width ratio (B/A) is undefined.", tie$stdout, fixed = TRUE)),
+            "Recommendation: both intervals are equally wide. The paired 95% interval includes zero." %in% tie$stdout)
+
+  # The widths are proportional to SE even when their ratio exceeds double precision.
+  width_rows <- function(a, b) {
+    c(sprintf("0,0,.5,0,%g,0,%g", c(a, -a), c(b, -b)),
+      sprintf("0,1,.5,%g,0,%g,0", c(-a, a), c(-b, b)))
+  }
+  for (a in c(1e-200, 1e200)) {
+    b <- 1 / a
+    writeLines(c(paired_header, width_rows(a, b)), input)
+    extreme <- run()
+    ratio <- read.csv(text = run(c("--details", input))$stdout)$interval_width_ratio_to_a
+    expected <- if (a < b) "exceeds the numeric range" else "is below the numeric range"
+    stopifnot(extreme$status == 0L, isTRUE(all.equal(ratio, c(1, b / a))),
+              any(grepl(paste("Width ratio (B/A)", expected), extreme$stdout, fixed = TRUE)),
+              any(grepl("more than 99.9% narrower interval", extreme$stdout, fixed = TRUE)))
+  }
 
   # The two scores are +/- scale, so the standard error of their mean is scale.
   for (scale in c(1e200, 1e-200)) {

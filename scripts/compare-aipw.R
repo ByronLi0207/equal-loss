@@ -78,10 +78,18 @@ field_values <- function(fields, preserve_quoted_spaces = FALSE) {
 
 numeric_column <- function(fields, name, line_numbers, role = name) {
   values <- field_values(fields)
+  numeric_values <- values
+  if (role == "a") {
+    treatment <- tolower(values)
+    numeric_values[treatment %in% c("true", "pass")] <- "1"
+    numeric_values[treatment %in% c("false", "fail")] <- "0"
+  }
+  percent <- role %in% c("q", "assignment_probability") & endsWith(values, "%")
+  numeric_values[percent] <- trimws(sub("%$", "", values[percent]))
   column <- encodeString(name, quote = "'")
   pattern <- "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
-  numbers <- suppressWarnings(as.numeric(gsub(",", "", values, fixed = TRUE)))
-  bad <- which(!grepl(pattern, values, perl = TRUE) | !is.finite(numbers))[1L]
+  numbers <- suppressWarnings(as.numeric(gsub(",", "", numeric_values, fixed = TRUE)))
+  bad <- which(!grepl(pattern, numeric_values, perl = TRUE) | !is.finite(numbers))[1L]
   if (!is.na(bad)) {
     if (toupper(values[bad]) %in% c("", "NA", "N/A", "#N/A", "NULL")) {
       replacement <- switch(role,
@@ -97,7 +105,7 @@ numeric_column <- function(fields, name, line_numbers, role = name) {
               "expected a finite number. Use a decimal point and quote numbers with thousands separators")
   }
   zero <- which(numbers == 0)
-  bad <- zero[which(grepl("^[^eE]*[1-9]", values[zero]))[1L]]
+  bad <- zero[which(grepl("^[^eE]*[1-9]", numeric_values[zero]))[1L]]
   if (!is.na(bad)) {
     csv_error(line_numbers[bad], column, "value is outside the finite numeric range. Check the exponent")
   }
@@ -106,6 +114,7 @@ numeric_column <- function(fields, name, line_numbers, role = name) {
     if (!is.na(bad)) csv_error(line_numbers[bad], column, "expected 0 or 1")
   }
   if (role %in% c("q", "assignment_probability")) {
+    numbers[percent] <- numbers[percent] / 100
     bad <- which(numbers <= 0 | numbers >= 1)[1L]
     if (!is.na(bad)) csv_error(line_numbers[bad], column, "expected a probability strictly between 0 and 1")
   }
@@ -419,19 +428,42 @@ paired_scores <- function(data) {
   list(differences = differences, scale = scale)
 }
 
+paired_estimate <- function(differences) {
+  c(delta_ate = mean(differences), delta_se = score_standard_error(differences))
+}
+
 paired_statistics <- function(data) {
   scores <- paired_scores(data)
-  differences <- scores$differences
-  estimate <- mean(differences) * scores$scale
-  se <- score_standard_error(differences) * scores$scale
-  margin <- stats::qnorm(.975) * se
-  statistics <- c(n = length(differences), delta_ate = estimate, delta_se = se,
+  effect <- paired_estimate(scores$differences) * scores$scale
+  estimate <- effect[["delta_ate"]]
+  margin <- stats::qnorm(.975) * effect[["delta_se"]]
+  statistics <- c(n = length(scores$differences), effect,
                   delta_ci_lower = estimate - margin, delta_ci_upper = estimate + margin)
   if (any(!is.finite(statistics))) {
     stop("The paired result exceeds the finite numeric range. Rescale the outcomes and predictions to smaller units.",
          call. = FALSE)
   }
   statistics
+}
+
+precision_recommendation <- function(data, se) {
+  # The paired interval's relation to zero is unaffected by the score scale.
+  paired <- paired_estimate(paired_scores(data)$differences)
+  if (abs(paired[["delta_ate"]]) > stats::qnorm(.975) * paired[["delta_se"]]) {
+    return(paste("Recommendation: review the difference between estimates.",
+                 "The paired 95% interval excludes zero."))
+  }
+  if (se[["a"]] == se[["b"]]) {
+    return(paste("Recommendation: both intervals are equally wide.",
+                 "The paired 95% interval includes zero."))
+  }
+  narrower <- which.min(se)
+  wider <- max(se)
+  reduction <- sprintf("%.3g%%", 100 * ((wider - se[narrower]) / wider))
+  if (se[narrower] > 0 && reduction == "100%") reduction <- "more than 99.9%"
+  sprintf(paste("Recommendation: prefer %s for precision (%s narrower interval).",
+                "The paired 95%% interval includes zero."),
+          toupper(names(se)[narrower]), reduction)
 }
 
 arm_statistics <- function(data, treatment) {
@@ -721,7 +753,11 @@ tryCatch({
     print_diagnostics(paired, arms, details)
     quit(save = "no", status = 0L)
   }
+  # Both intervals have the same multiplier. Work with SEs to retain precision.
+  se <- comparisons["se", ]
+  ratios <- if (se[["a"]] > 0) se / se[["a"]] else c(a = NA_real_, b = NA_real_)
   if (details) {
+    comparisons <- rbind(comparisons, interval_width_ratio_to_a = ratios)
     rows <- vapply(colnames(comparisons), function(candidate) {
       paste(c(candidate, sprintf("%.15g", comparisons[, candidate])), collapse = ",")
     }, character(1))
@@ -729,12 +765,24 @@ tryCatch({
   } else {
     a <- comparisons[, "a"]
     b <- comparisons[, "b"]
+    ratio <- ratios[["b"]]
+    ratio_text <- if (is.na(ratio)) {
+      "is undefined"
+    } else if (is.infinite(ratio)) {
+      "exceeds the numeric range"
+    } else if (ratio == 0 && se[["b"]] > 0) {
+      "is below the numeric range"
+    } else {
+      sprintf("is %.6g", ratio)
+    }
     cat(sprintf("Estimated average treatment effects are %.6g for model A and %.6g for model B.",
                 a["ate"], b["ate"]),
         sprintf("Mean squared prediction errors are %.6g for model A and %.6g for model B.",
                 a["mse"], b["mse"]),
-        sprintf("Nominal 95%% intervals are [%.6g, %.6g] for model A and [%.6g, %.6g] for model B.",
-                a["ci_lower"], a["ci_upper"], b["ci_lower"], b["ci_upper"]),
+        sprintf(paste("Nominal 95%% intervals are [%.6g, %.6g] for model A and [%.6g, %.6g] for model B.",
+                      "Width ratio (B/A) %s."),
+                a["ci_lower"], a["ci_upper"], b["ci_lower"], b["ci_upper"], ratio_text),
+        precision_recommendation(data, se),
         sprintf("Compared %d rows (%d control, %d treated).",
                 a["n"], arms$control["n"], arms$treated["n"]),
         "See README.md for when to use these intervals. Use --details for the full CSV output.",

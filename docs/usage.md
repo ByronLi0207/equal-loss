@@ -12,6 +12,8 @@ Use unique column names. Headers may contain surrounding spaces and use either c
 
 Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma is the decimal mark in your source, export `1.240` for that value.
 
+Treatment accepts `0`/`1`, `FALSE`/`TRUE` and `fail`/`pass`. Write assignment probabilities as decimals or with an explicit percent sign, such as `40%`.
+
 See the [job-training case](case-nsw.md#prepare-the-input) for a train/test split and the commands that build this CSV from public data. The [class-size case](case-star.md#prepare-the-input) builds the same CSV from a school experiment. The [sore throat case](case-gargle.md#prepare-the-input) builds it from a surgery trial.
 
 ## Prepare predictions from an experiment CSV
@@ -41,7 +43,7 @@ For this plain prediction CSV, keep the preparation command and outcome unit for
 
 To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and month-first M/D/YYYY. For day-first Excel dates, format the entire date column as `yyyy-mm-dd` before saving as CSV UTF-8.
 
-Use the exported column names in the options and formulas. For headers with spaces, use shell quotes around the option value (such as `--id 'Customer ID'`) and backticks inside a single-quoted formula (such as `` --model-a '~ `Prior Orders`' ``). Use a decimal point and quote thousands separators in the CSV.
+Use the exported column names in the options and formulas. For headers with spaces, use shell quotes around the option value (such as `--id 'Customer ID'`) and backticks inside a single-quoted formula (such as `` --model-a '~ `Prior Orders`' ``). When a name has no exact match after case and space trimming, a single variant using spaces, underscores or hyphens is accepted. Unused columns are ignored.
 
 Use one row per unit across the two months, with both treatment groups in each month. If an observed outcome is pending, wait for it and re-export. Use assignment probabilities from the experiment and predictors measured before treatment. List each text predictor with its own `--categorical` option. Every held-out category must appear in both training groups for the models that use it.
 
@@ -63,9 +65,9 @@ Rscript --vanilla scripts/compare-aipw.R --prepare --help
 
 ```text
 Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>
-       --output <path> --id <column> --date <column>
+       --output <path> --id <column>
        --treatment <column> --probability <column> --outcome <column>
-       --train <YYYY-MM> --holdout <YYYY-MM>
+       (--date <column> --train <YYYY-MM> --holdout <YYYY-MM> | --folds <K>)
        --model-a '~ predictor' --model-b '~ predictor + another'
        [--categorical <column>]
        [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>
@@ -73,10 +75,29 @@ Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>
 
 Fit each formula separately in the control and treated training rows.
 Write a CSV of held-out predictions with the original IDs.
+With --folds, hold out each fold once and use all rows in the CSV.
 Use the recorded assignment probabilities between 0 and 1.
 Predictors are numeric unless listed with --categorical (repeat as needed).
-Set the campaign ID, snapshot date and unit together to save the report settings.
+In month mode, set the campaign ID, snapshot date and unit together to save report settings.
 Use --run-record to save settings separately and start the predictions CSV with its header.
+```
+
+### Cross-fit predictions from one export
+
+With `--folds K`, the script reproducibly splits each treatment group into K folds, fits on the other folds and predicts each row once with both models. Use at least two folds and at most the size of the smaller treatment group. The script prints the source columns it used and writes predictions in input order.
+
+```sh
+mkdir -p .work
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-offer.csv \
+  --folds 4 --output .work/crm-offer-folds.csv --id customer_id \
+  --treatment offer_assigned --probability offer_probability --outcome net_margin_30d_usd \
+  --model-a '~ prior_30d_net_margin_usd' --model-b '~ 1'
+```
+
+```text
+Prepared out-of-fold predictions for 48 rows using 4 folds.
+Used columns: ID 'customer_id', treatment 'offer_assigned', probability 'offer_probability', outcome 'net_margin_30d_usd', predictors 'prior_30d_net_margin_usd'.
+Wrote .work/crm-offer-folds.csv.
 ```
 
 ## Write a monthly Markdown report
@@ -352,16 +373,18 @@ The three-row report records the prediction filename, unit, holdout method and m
 
 ## Export the comparison as CSV
 
-Use `--details` for CSV with more digits, score-based standard errors and the fitted probability range.
+The terminal summary gives the width ratio B/A and recommends the narrower interval for precision when the paired 95% interval contains zero. If the interval excludes zero, it calls for reviewing the difference between estimates.
+
+Use `--details` for CSV with more digits, score-based standard errors, the fitted probability range and `interval_width_ratio_to_a`. A is the reference at 1, and the ratio is undefined if A has zero width.
 
 ```sh
 Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv
 ```
 
 ```csv
-candidate,n,mse,ate,se,ci_lower,ci_upper,q_min,q_max
-a,8,2087.5,158.272569444444,44.08813929216,71.8614042864257,244.683734602463,0.2,0.8
-b,8,2087.5,52.4913194444444,27.0436994972009,-0.513357578793183,105.495996467682,0.2,0.8
+candidate,n,mse,ate,se,ci_lower,ci_upper,q_min,q_max,interval_width_ratio_to_a
+a,8,2087.5,158.272569444444,44.08813929216,71.8614042864257,244.683734602463,0.2,0.8,1
+b,8,2087.5,52.4913194444444,27.0436994972009,-0.513357578793183,105.495996467682,0.2,0.8,0.613400790584281
 ```
 
 ## Estimate the difference between the models

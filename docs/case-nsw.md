@@ -42,7 +42,8 @@ Rscript --vanilla scripts/compare-aipw.R .work/nsw-case/nsw-aipw.csv
 ```text
 Estimated average treatment effects are 2707.15 for model A and 2714.74 for model B.
 Mean squared prediction errors are 5.20322e+07 for model A and 5.25867e+07 for model B.
-Nominal 95% intervals are [480.947, 4933.35] for model A and [480.612, 4948.86] for model B.
+Nominal 95% intervals are [480.947, 4933.35] for model A and [480.612, 4948.86] for model B. Width ratio (B/A) is 1.00356.
+Recommendation: prefer A for precision (0.355% narrower interval). The paired 95% interval includes zero.
 Compared 223 rows (122 control, 101 treated).
 See README.md for when to use these intervals. Use --details for the full CSV output.
 ```

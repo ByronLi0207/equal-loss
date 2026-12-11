@@ -41,7 +41,8 @@ Rscript --vanilla scripts/compare-aipw.R .work/gargle-case/gargle-aipw.csv
 ```text
 Estimated average treatment effects are -0.475726 for model A and -0.47799 for model B.
 Mean squared prediction errors are 1.53711 for model A and 1.44062 for model B.
-Nominal 95% intervals are [-0.946788, -0.00466485] for model A and [-0.936383, -0.0195968] for model B.
+Nominal 95% intervals are [-0.946788, -0.00466485] for model A and [-0.936383, -0.0195968] for model B. Width ratio (B/A) is 0.973107.
+Recommendation: prefer B for precision (2.69% narrower interval). The paired 95% interval includes zero.
 Compared 117 rows (63 control, 54 treated).
 See README.md for when to use these intervals. Use --details for the full CSV output.
 ```

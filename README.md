@@ -31,13 +31,13 @@ Rscript --vanilla scripts/compare-aipw.R examples/campaign-spend.csv
 ```text
 Estimated average treatment effects are 158.273 for model A and 52.4913 for model B.
 Mean squared prediction errors are 2087.5 for model A and 2087.5 for model B.
-Nominal 95% intervals are [71.8614, 244.684] for model A and [-0.513358, 105.496] for model B.
+Nominal 95% intervals are [71.8614, 244.684] for model A and [-0.513358, 105.496] for model B. Width ratio (B/A) is 0.613401.
+Recommendation: prefer B for precision (38.7% narrower interval). The paired 95% interval includes zero.
 Compared 8 rows (4 control, 4 treated).
 See README.md for when to use these intervals. Use --details for the full CSV output.
 ```
 
-With correct treatment assignment probabilities and predictions on data held out from training, A minus B averages to zero across samples. Compare the models' interval widths to judge precision.
-This eight-row example uses synthetic spending data in dollars to show the output format. In small samples, [the intervals can cover the true effect less than 95% of the time](docs/usage.md#interpret-the-intervals).
+With correct assignment probabilities and out-of-sample predictions, A minus B averages to zero across samples. In this eight-row spending example, [the intervals can cover the true effect less than 95% of the time](docs/usage.md#interpret-the-intervals).
 
 ## More commands
 
