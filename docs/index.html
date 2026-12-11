@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A simulation study of equal prediction loss and coverage of AIPW intervals for the average treatment effect.">
-  <title>Equal Loss: AIPW interval coverage</title>
+  <meta name="description" content="Explore how models with the same prediction error can produce different confidence intervals for a treatment effect.">
+  <title>equal-loss</title>
   <link rel="stylesheet" href="article.css">
   <link rel="stylesheet" href="styles.css">
   <script defer src="study-data.js"></script>
@@ -12,10 +12,10 @@
   <script defer src="demo.js"></script>
 </head>
 <body id="top">
-  <a class="skip-link" href="#fixed">Skip to the coverage figure</a>
-  <nav class="topbar" aria-label="Study navigation">
+  <a class="skip-link" href="#fixed">Skip to the coverage chart</a>
+  <nav class="topbar" aria-label="Page navigation">
     <div>
-      <a class="name" href="#top">Equal Loss</a>
+      <a class="name" href="#top">equal-loss</a>
       <a href="#method">Bias</a>
       <a href="#validation">Coverage</a>
       <a href="#refit">Refitting</a>
@@ -23,14 +23,13 @@
     </div>
   </nav>
   <main>
-    <h1>Equal prediction loss and AIPW interval coverage</h1>
-    <p class="byline">ByronLi0207 · <time datetime="2026-12-02">2 December 2026</time></p>
-    <p>In the default scenario with <strong id="hero-n">4,000</strong> observations, better overlap and fixed errors, nominal <strong id="hero-nominal">95%</strong> intervals from augmented inverse probability weighting (AIPW) cover the true effect in <strong id="hero-result">95.25% versus 1.00%</strong> of runs with cancelling and reinforcing errors.</p>
+    <h1>equal-loss</h1>
+    <p>Explore how two models with the same prediction error can give different confidence intervals for a treatment effect. Change the sample size, overlap between treatment groups, or error settings to see how often the intervals contain the true effect.</p>
     <p class="error" id="data-error" role="alert" hidden></p>
-    <noscript><p class="error">Enable JavaScript to explore the simulation. The method and reproduction instructions are below.</p></noscript>
+    <noscript><p class="error">Turn on JavaScript in your browser and reload the page to use the simulation.</p></noscript>
 
     <figure class="wide" id="fixed">
-      <div class="controls fixed-controls" aria-label="Coverage figure controls">
+      <div class="controls fixed-controls" role="group" aria-label="Coverage chart settings">
         <div class="size-control">
           <label for="sample-size">Sample size</label>
           <input type="range" id="sample-size" min="0" max="5" step="1" value="4" aria-valuetext="4,000 observations">
@@ -63,43 +62,50 @@
           <p class="paired-note" id="pair-readout"></p>
         </div>
       </div>
-      <figcaption>Figure 1. At each sample size, both outcome models have the same expected squared prediction error in every stratum and treatment arm. The simulated average treatment effect is <span id="hero-truth">1.000</span>. The dashed line marks the nominal <span id="plot-nominal">95%</span> coverage level. <a id="download-fixed" download="fixed_coverage.csv">Coverage CSV</a> · <a id="download-paired" download="fixed_pairs.csv">Paired coverage CSV</a></figcaption>
+      <figcaption>Both models have the same average squared prediction error within each group and treatment arm. The true average treatment effect in the simulation is <span id="effect-truth">1.000</span>. The dashed line shows the <span id="plot-nominal">95%</span> target. <a id="download-fixed" download="fixed_coverage.csv">Coverage CSV</a> · <a id="download-paired" download="fixed_pairs.csv">Paired coverage CSV</a></figcaption>
     </figure>
 
     <section aria-labelledby="method">
       <h2 id="method">How the errors add or cancel</h2>
-      <p>Let <i>m</i><sub>a</sub>(<i>x</i>) be the true outcome mean under treatment <i>a</i>, <i>g</i><sub>a</sub>(<i>x</i>) the working outcome mean, and <i>e</i><sub>x</sub> and <i>q</i><sub>x</sub> the true and working treatment propensities. The target is the population average treatment effect, E[<i>m</i><sub>1</sub>(<i>X</i>) − <i>m</i><sub>0</sub>(<i>X</i>)]. For an observation (<i>X</i>, <i>A</i>, <i>Y</i>), the AIPW score is</p>
-      <div class="equation">
-        <math display="block" aria-label="AIPW score">
-          <mi>ψ</mi><mo>=</mo><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>−</mo><msub><mi>g</mi><mn>0</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>+</mo>
-          <mfrac><mrow><mi>A</mi><mo>[</mo><mi>Y</mi><mo>−</mo><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>]</mo></mrow><mrow><mi>q</mi><mo>(</mo><mi>X</mi><mo>)</mo></mrow></mfrac><mo>−</mo>
-          <mfrac><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>A</mi><mo>)</mo><mo>[</mo><mi>Y</mi><mo>−</mo><msub><mi>g</mi><mn>0</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>]</mo></mrow><mrow><mn>1</mn><mo>−</mo><mi>q</mi><mo>(</mo><mi>X</mi><mo>)</mo></mrow></mfrac><mo>.</mo>
-        </math>
-      </div>
-      <p>Write <i>w</i><sub>x</sub> for the probability of stratum <i>x</i> and <i>d</i><sub>ax</sub> = <i>g</i><sub>a</sub>(<i>x</i>) − <i>m</i><sub>a</sub>(<i>x</i>). The exact population bias is the sum of the signed stratum contributions.</p>
-      <div class="equation">
-        <math display="block" aria-label="Exact population bias as the sum of stratum contributions">
-          <mi>B</mi><mo>=</mo><munder><mo>∑</mo><mi>x</mi></munder><msub><mi>w</mi><mi>x</mi></msub><mo>(</mo><msub><mi>q</mi><mi>x</mi></msub><mo>−</mo><msub><mi>e</mi><mi>x</mi></msub><mo>)</mo><mo>(</mo>
-          <mfrac><msub><mi>d</mi><mrow><mn>1</mn><mi>x</mi></mrow></msub><msub><mi>q</mi><mi>x</mi></msub></mfrac><mo>+</mo>
-          <mfrac><msub><mi>d</mi><mrow><mn>0</mn><mi>x</mi></mrow></msub><mrow><mn>1</mn><mo>−</mo><msub><mi>q</mi><mi>x</mi></msub></mrow></mfrac><mo>)</mo><mo>.</mo>
-        </math>
-      </div>
-      <p>Within each observed treatment arm and stratum, population prediction MSE is the conditional outcome variance plus <i>d</i><sub>ax</sub><sup>2</sup>. When both arm-specific signs can vary independently, the sharp absolute bias bound sums <i>w</i><sub>x</sub>|<i>q</i><sub>x</sub> − <i>e</i><sub>x</sub>| times (|<i>d</i><sub>1x</sub>|/<i>q</i><sub>x</sub> + |<i>d</i><sub>0x</sub>|/(1 − <i>q</i><sub>x</sub>)) over strata. The bound is attained by aligning both arm errors with the sign of the propensity error in every stratum.</p>
-      <p>The Wald interval is ψ̄ ± <i>z</i><sub>.975</sub> <i>s</i><sub>ψ</sub> / √<i>n</i>, with <i>s</i><sub>ψ</sub> the sample standard deviation of the scores. The normal reference uses a normal sampling distribution centered at the true effect plus <i>B</i>, with variance σ<sub>ψ</sub><sup>2</sup> / <i>n</i> and fixed interval half-width <i>z</i><sub>.975</sub> σ<sub>ψ</sub> / √<i>n</i>. Here σ<sub>ψ</sub> is the population standard deviation of the scores.</p>
-      <div class="equation">
-        <math display="block" aria-label="Normal-reference coverage">
-          <msub><mi>C</mi><mi>N</mi></msub><mo>=</mo><mi>Φ</mi><mo>(</mo><msub><mi>z</mi><mn>.975</mn></msub><mo>−</mo><mfrac><mrow><msqrt><mi>n</mi></msqrt><mi>B</mi></mrow><msub><mi>σ</mi><mi>ψ</mi></msub></mfrac><mo>)</mo><mo>−</mo>
-          <mi>Φ</mi><mo>(</mo><mo>−</mo><msub><mi>z</mi><mn>.975</mn></msub><mo>−</mo><mfrac><mrow><msqrt><mi>n</mi></msqrt><mi>B</mi></mrow><msub><mi>σ</mi><mi>ψ</mi></msub></mfrac><mo>)</mo><mo>.</mo>
-        </math>
-      </div>
-      <p>Here Φ is the standard normal cumulative distribution function. Oracle recentering uses the simulated intervals with <i>B</i> subtracted from each endpoint.</p>
-      <p id="rate-note">The error-product rate varies with sample size. Each nuisance error separately scales as n⁻³ᐟ⁸, n⁻¹ᐟ⁴ or n⁻¹ᐟ⁸ in the faster, critical or slower case.</p>
+      <p>The intervals use augmented inverse probability weighting (AIPW). It combines a model for outcomes with a model for the chance of receiving treatment. When the errors push the estimate in the same direction, an interval can miss the true effect even as it gets narrower.</p>
+      <details id="method-formulas">
+        <summary>Formulas and definitions</summary>
+        <div class="detail-content">
+          <p>Let <i>m</i><sub>a</sub>(<i>x</i>) be the true outcome mean under treatment <i>a</i>, <i>g</i><sub>a</sub>(<i>x</i>) the working outcome mean, and <i>e</i><sub>x</sub> and <i>q</i><sub>x</sub> the true and working treatment propensities. The target is the population average treatment effect, E[<i>m</i><sub>1</sub>(<i>X</i>) − <i>m</i><sub>0</sub>(<i>X</i>)]. For an observation (<i>X</i>, <i>A</i>, <i>Y</i>), the AIPW score is</p>
+          <p class="equation-hint">Scroll sideways to see the full formula.</p>
+          <div class="equation" role="region" aria-label="AIPW formula" tabindex="0">
+            <math display="block" aria-label="AIPW score">
+              <mi>ψ</mi><mo>=</mo><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>−</mo><msub><mi>g</mi><mn>0</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>+</mo>
+              <mfrac><mrow><mi>A</mi><mo>[</mo><mi>Y</mi><mo>−</mo><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>]</mo></mrow><mrow><mi>q</mi><mo>(</mo><mi>X</mi><mo>)</mo></mrow></mfrac><mo>−</mo>
+              <mfrac><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>A</mi><mo>)</mo><mo>[</mo><mi>Y</mi><mo>−</mo><msub><mi>g</mi><mn>0</mn></msub><mo>(</mo><mi>X</mi><mo>)</mo><mo>]</mo></mrow><mrow><mn>1</mn><mo>−</mo><mi>q</mi><mo>(</mo><mi>X</mi><mo>)</mo></mrow></mfrac><mo>.</mo>
+            </math>
+          </div>
+          <p>Write <i>w</i><sub>x</sub> for the probability of stratum <i>x</i> and <i>d</i><sub>ax</sub> = <i>g</i><sub>a</sub>(<i>x</i>) − <i>m</i><sub>a</sub>(<i>x</i>). The exact population bias is the sum of the signed stratum contributions.</p>
+          <div class="equation">
+            <math display="block" aria-label="Exact population bias as the sum of stratum contributions">
+              <mi>B</mi><mo>=</mo><munder><mo>∑</mo><mi>x</mi></munder><msub><mi>w</mi><mi>x</mi></msub><mo>(</mo><msub><mi>q</mi><mi>x</mi></msub><mo>−</mo><msub><mi>e</mi><mi>x</mi></msub><mo>)</mo><mo>(</mo>
+              <mfrac><msub><mi>d</mi><mrow><mn>1</mn><mi>x</mi></mrow></msub><msub><mi>q</mi><mi>x</mi></msub></mfrac><mo>+</mo>
+              <mfrac><msub><mi>d</mi><mrow><mn>0</mn><mi>x</mi></mrow></msub><mrow><mn>1</mn><mo>−</mo><msub><mi>q</mi><mi>x</mi></msub></mrow></mfrac><mo>)</mo><mo>.</mo>
+            </math>
+          </div>
+          <p>Within each observed treatment arm and stratum, population prediction MSE is the conditional outcome variance plus <i>d</i><sub>ax</sub><sup>2</sup>. When both arm-specific signs can vary independently, the sharp absolute bias bound sums <i>w</i><sub>x</sub>|<i>q</i><sub>x</sub> − <i>e</i><sub>x</sub>| times (|<i>d</i><sub>1x</sub>|/<i>q</i><sub>x</sub> + |<i>d</i><sub>0x</sub>|/(1 − <i>q</i><sub>x</sub>)) over strata. The bound is attained by aligning both arm errors with the sign of the propensity error in every stratum.</p>
+          <p>The Wald interval is ψ̄ ± <i>z</i><sub>.975</sub> <i>s</i><sub>ψ</sub> / √<i>n</i>, with <i>s</i><sub>ψ</sub> the sample standard deviation of the scores. The normal reference uses a normal sampling distribution centered at the true effect plus <i>B</i>, with variance σ<sub>ψ</sub><sup>2</sup> / <i>n</i> and fixed interval half-width <i>z</i><sub>.975</sub> σ<sub>ψ</sub> / √<i>n</i>. Here σ<sub>ψ</sub> is the population standard deviation of the scores.</p>
+          <div class="equation">
+            <math display="block" aria-label="Normal-reference coverage">
+              <msub><mi>C</mi><mi>N</mi></msub><mo>=</mo><mi>Φ</mi><mo>(</mo><msub><mi>z</mi><mn>.975</mn></msub><mo>−</mo><mfrac><mrow><msqrt><mi>n</mi></msqrt><mi>B</mi></mrow><msub><mi>σ</mi><mi>ψ</mi></msub></mfrac><mo>)</mo><mo>−</mo>
+              <mi>Φ</mi><mo>(</mo><mo>−</mo><msub><mi>z</mi><mn>.975</mn></msub><mo>−</mo><mfrac><mrow><msqrt><mi>n</mi></msqrt><mi>B</mi></mrow><msub><mi>σ</mi><mi>ψ</mi></msub></mfrac><mo>)</mo><mo>.</mo>
+            </math>
+          </div>
+          <p>Here Φ is the standard normal cumulative distribution function. Oracle recentering uses the simulated intervals with <i>B</i> subtracted from each endpoint.</p>
+          <p id="rate-note">The error-product rate controls how quickly the model errors shrink as the sample grows. Each model error scales as n⁻³ᐟ⁸, n⁻¹ᐟ⁴ or n⁻¹ᐟ⁸ in the faster, critical or slower case.</p>
+        </div>
+      </details>
     </section>
 
     <section aria-labelledby="validation">
-      <h2 id="validation">From stratum bias to interval coverage</h2>
+      <h2 id="validation">Compare the errors group by group</h2>
       <p>Both error patterns use the same simulated samples so coverage can be compared draw by draw.</p>
-      <h3 id="bias-title">Signed stratum contributions</h3>
+      <h3 id="bias-title">How each group shifts the estimate</h3>
       <figure class="bias-figure" aria-labelledby="bias-title">
         <div class="controls">
           <label>Errors <select id="bias-alignment"><option value="cancelling">Cancelling</option><option value="reinforcing" selected>Reinforcing</option></select></label>
@@ -109,41 +115,50 @@
           <ul id="strata" class="strata" aria-label="Stratum bias contributions"></ul>
           <p class="readout" aria-live="polite">Total AIPW bias <strong id="bias-total">—</strong>. <span id="bias-explanation"></span></p>
         </div>
-        <figcaption>Figure 2. Exact contributions to the signed bias in outcome units at the settings selected in Figure 1. <a id="download-strata" download="fixed_strata.csv">Stratum bias CSV</a></figcaption>
+        <figcaption>Each bar shows how much a group shifts the estimate at the chart settings above. <a id="download-strata" download="fixed_strata.csv">Stratum bias CSV</a></figcaption>
       </figure>
-      <h3 id="precision">Bias, dispersion and interval coverage</h3>
-      <p id="precision-description">Standardized bias expresses the exact bias in standard errors under the fixed score distribution. The empirical standard deviation and mean estimated standard error compare the sampling dispersion with the spread used in the intervals.</p>
-      <div class="table-scroll" id="precision-results" hidden>
-        <table class="results-table precision-table" aria-describedby="precision-description">
-          <caption id="precision-context"></caption>
-          <thead><tr><th scope="col">Measure</th><th scope="col">Cancelling</th><th scope="col" id="precision-comparison">Reinforcing</th></tr></thead>
-          <tbody id="precision-rows"></tbody>
-        </table>
+      <details id="precision-results" hidden>
+        <summary id="precision">Bias and coverage details</summary>
+        <p class="details-note" id="precision-description">Standardized bias measures the shift in standard errors. The observed spread of the estimates can be compared with the average estimated standard error used in the intervals.</p>
+        <div class="table-scroll">
+          <table class="results-table precision-table" aria-describedby="precision-description">
+            <caption id="precision-context"></caption>
+            <thead><tr><th scope="col">Measure</th><th scope="col">Cancelling</th><th scope="col" id="precision-comparison">Reinforcing</th></tr></thead>
+            <tbody id="precision-rows"></tbody>
+          </table>
+        </div>
         <p class="table-note" id="precision-zero-note" hidden>Zero-hit bounds use the two-sided 95% Wilson interval. The plug-in Monte Carlo standard error is omitted at zero hits.</p>
-      </div>
+      </details>
       <h3 id="refit">Coverage after refitting</h3>
-      <p id="refit-description">Each arm-specific outcome regression uses either the treatment predictor U or the outcome-only predictor V. Both candidates fit a constant propensity, while the correctly specified benchmark fits both covariates. The estimated first-order and oracle standard errors retain the original U-only point estimate. The former uses a fitted propensity within U groups for variance, and the latter uses the simulation truth. The fitted q(U) comparison uses that propensity for both the point estimate and standard error.</p>
-      <div class="controls" aria-label="Refitted scenario controls">
+      <p>The simulation fits the models again on each sample so you can compare their coverage. One model predicts outcomes using a variable linked to treatment (U). The other uses a variable linked only to outcomes (V).</p>
+      <div class="controls" role="group" aria-label="Refitting settings">
         <label>Overlap <select id="refit-overlap"><option value="good">Better</option><option value="weak">Weaker</option></select></label>
         <label>Sample size <select id="refit-n"></select></label>
       </div>
       <p class="error" id="refit-error" role="alert" hidden></p>
       <div id="refit-results" hidden>
-        <p id="refit-ties" class="readout" aria-live="polite"></p>
-        <div class="table-scroll">
-          <table class="results-table refit-table" aria-describedby="refit-description refit-tolerance refit-missing">
-            <caption id="refit-caption"></caption>
-            <thead><tr><th scope="col">Measure</th><th scope="col">All replicates</th><th scope="col">Near ties</th></tr></thead>
-            <tbody id="refit-rows"></tbody>
-          </table>
+        <div aria-live="polite" aria-atomic="true">
+          <p id="refit-readout" class="readout"></p>
+          <p id="refit-ties" class="paired-note"></p>
         </div>
-        <p id="refit-tolerance"></p>
-        <p class="table-note" id="refit-missing">An em dash marks an undefined statistic when the corresponding subset has too few repetitions. A zero-hit upper bound is from the two-sided 95% Wilson interval for simulated coverage.</p>
-        <p class="table-note">The selection rule uses the candidate with smaller validation MSE, choosing U-only when the two losses are exactly equal. It reports coverage of the selected candidate’s original Wald interval.</p>
+        <details id="refit-details">
+          <summary>Detailed refitting results</summary>
+          <p class="details-note" id="refit-description">Both models fit a constant treatment probability, while the benchmark fits both variables. The estimated and oracle first-order standard errors use the original U-only effect estimate. The estimated version fits a treatment probability within U groups for variance, and the oracle uses the known probabilities. The fitted q(U) comparison uses the fitted probability for both the estimate and its standard error.</p>
+          <div class="table-scroll">
+            <table class="results-table refit-table" aria-describedby="refit-description refit-tolerance refit-missing">
+              <caption id="refit-caption"></caption>
+              <thead><tr><th scope="col">Measure</th><th scope="col">All replicates</th><th scope="col">Near ties</th></tr></thead>
+              <tbody id="refit-rows"></tbody>
+            </table>
+          </div>
+          <p id="refit-tolerance"></p>
+          <p class="table-note" id="refit-missing">An em dash marks an undefined statistic when the corresponding subset has too few repetitions. A zero-hit upper bound is from the two-sided 95% Wilson interval for simulated coverage.</p>
+          <p class="table-note">The selection rule uses the model with lower prediction error on the validation sample and chooses U-only on an exact tie. The table reports coverage of the chosen model’s original Wald interval.</p>
+        </details>
       </div>
       <p><a id="download-refit" download="refit_summary.csv">Download refitted-model results</a></p>
       <details id="refit-sensitivity" hidden>
-        <summary>Near-tie frequency by validation sample size and tolerance</summary>
+        <summary>How often the models nearly tie at different settings</summary>
         <p class="details-note" id="sensitivity-draws"></p>
         <div class="table-scroll">
           <table class="results-table refit-table">
@@ -155,7 +170,7 @@
         <p><a id="download-sensitivity" download="refit_sensitivity.csv">Download near-tie sensitivity results</a></p>
       </details>
       <details id="refit-independent" hidden>
-        <summary>Separately fitted propensities and both validation losses</summary>
+        <summary>Compare models that fit separate treatment probabilities</summary>
         <p class="details-note" id="independent-losses"></p>
         <p class="details-note" id="independent-gates"></p>
         <div class="table-scroll">
@@ -171,12 +186,12 @@
 
     <section aria-labelledby="limitations">
       <h2 id="limitations">Limitations</h2>
-      <p>The data are synthetic. The tie frequencies and coverage apply to the specified overlap, learners and validation tolerances. Recentring and the exact first-order variance require known simulation truth. Close validation scores in an observational study can motivate a sensitivity comparison across candidate models, with overlap and both effect intervals reported.</p>
+      <p>The data are simulated. Coverage and near-tie rates depend on the models, overlap and tolerance used here. The recentered intervals and oracle standard errors use quantities known in the simulation. If two models in an observational study have similar prediction scores, compare their effect intervals and report the overlap between treatment groups.</p>
     </section>
 
     <section aria-labelledby="reproduce">
       <h2 id="reproduce">Reproduce</h2>
-      <p>From the project root, use the versions in <code>environment.lock</code>. The command regenerates the tables and figures, runs the tests and checks the page's embedded data against the validation tables.</p>
+      <p>To recreate the simulation data and run the checks, use the versions listed in <code>environment.lock</code> and run this command from the repository root.</p>
       <pre><code>make all</code></pre>
     </section>
 
@@ -188,7 +203,7 @@
         <li><a href="https://doi.org/10.1002/sim.8086">Design and reporting of simulation studies</a></li>
       </ul>
     </section>
-    <footer><a href="https://github.com/ByronLi0207/equal-loss">ByronLi0207/equal-loss</a> · MIT license</footer>
+    <footer><a href="https://github.com/ByronLi0207/equal-loss">equal-loss on GitHub</a> · MIT license</footer>
   </main>
 </body>
 </html>

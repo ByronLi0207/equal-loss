@@ -6,17 +6,16 @@
   const lab = globalThis.EqualLossLab;
   if (!data || !lab) {
     element('data-error').hidden = false;
-    element('data-error').textContent = 'Study results could not load. Run make all and reopen this page.';
+    element('data-error').textContent = 'The simulation results could not load. Reload the page and try again.';
     return;
   }
 
   const integers = new Intl.NumberFormat('en-US');
+  const amounts = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
   function percentage(value) {
     if (!Number.isFinite(value)) return '—';
     const percent = 100 * value;
-    if (percent > 0 && percent < 0.005) {
-      return `${percent >= 0.001 ? percent.toFixed(5) : percent.toExponential(2)}%`;
-    }
+    if (percent > 0 && percent < 0.01) return 'under 0.01%';
     return `${percent.toFixed(2)}%`;
   }
 
@@ -44,7 +43,6 @@
   };
   const initial = { overlap: 'good', rate: 'fixed', comparison: 'reinforcing', n: 4000, metric: 'coverage' };
   const state = { ...initial, alignment: initial.comparison };
-  const isInitialView = () => Object.keys(initial).every(key => state[key] === initial[key]);
   const sizes = data.meta?.sampleSizes ?? [...new Set([initial.n, ...[data.coverage, data.paired, data.strata].flatMap(rows => (
     Array.isArray(rows) ? rows.map(row => row?.n).filter(n => Number.isSafeInteger(n) && n > 0) : []
   ))])].sort((left, right) => left - right);
@@ -58,13 +56,6 @@
     if (text !== undefined) node.textContent = text;
     if (className) node.className = className;
     return node;
-  }
-
-  function fixedHero(view) {
-    write('hero-n', integers.format(initial.n));
-    write('hero-nominal', `${100 * view.baseline.nominal_coverage}%`);
-    write('hero-result', `${formats.percent(view.baseline.coverage)} versus ${formats.percent(view.comparison.coverage)}`);
-    write('hero-truth', formats.fixed(view.baseline.truth));
   }
 
   const shortLabels = { cancelling: 'Cancelling', partial: 'Partial', reinforcing: 'Reinforcing' };
@@ -104,7 +95,7 @@
     const y = value => bottom - (bottom - top) * value;
     const selected = x(state.n);
     const nominalY = y(view.baseline.nominal_coverage);
-    const nominalPercent = `${100 * view.baseline.nominal_coverage}%`;
+    const nominalPercent = `${amounts.format(100 * view.baseline.nominal_coverage)}%`;
     const grid = [0, 0.25, 0.5, 0.75, 1].map(tick => (
       `<path d="M${left},${y(tick)}H${right}" stroke="var(--grid)"/>` +
       `<text x="${left - 7}" y="${y(tick) + 4.5}" text-anchor="end">${100 * tick}%</text>`
@@ -138,22 +129,13 @@
       `<path d="M${right},${entry.y} L${right + 10},${entry.labelY}" stroke="${entry.color}" stroke-width=".8"/>` +
       `<text class="endpoint" x="${right + 14}" y="${entry.labelY + 4}">${entry.text}</text>`
     )).join('');
-    const labelOnRight = state.n === baseline[0].n || (compact && state.n === baseline[1].n);
-    const valueX = selected + (labelOnRight ? 8 : -8);
-    const textAnchor = labelOnRight ? 'start' : 'end';
-    const selectedLabels = separateLabels([
-      { text: formats.percent(view.baseline[state.metric]), y: y(view.baseline[state.metric]) - 11, color: baselineColor },
-      { text: formats.percent(view.comparison[state.metric]), y: y(view.comparison[state.metric]) - 11, color: comparisonColor },
-    ], top - 11, bottom - 8).map(entry => (
-      `<text class="selected-value" x="${valueX}" y="${entry.labelY}" text-anchor="${textAnchor}" style="fill:${entry.color}">${entry.text}</text>`
-    )).join('');
     const xTitle = `<text id="x-axis-label" x="${(left + right) / 2}" y="${height - 5}" text-anchor="middle">Sample size (log₂ scale)</text>`;
 
     element('plot-drawing').innerHTML = grid +
       `<path d="M${left},${nominalY}H${right}" stroke="#818181" stroke-dasharray="4 4"/>` +
       `<path d="M${selected},${top - 6}V${bottom}" stroke="#b3b3b3" stroke-dasharray="2 4"/>` +
       series(baseline, baselineColor, 'cancelling', false) +
-      series(comparison, comparisonColor, state.comparison, true) + endLabels + selectedLabels + ticks + xTitle;
+      series(comparison, comparisonColor, state.comparison, true) + endLabels + ticks + xTitle;
 
     const n = integers.format(state.n);
     const baselinePercent = metricCoverage(view.baseline, state.metric);
@@ -162,13 +144,13 @@
     write('plot-desc', `${metrics[state.metric]} for cancelling and ${comparisonLabel} errors. `
       + 'The horizontal axis shows sample size on a base-two logarithmic scale.');
     write('plot-nominal', nominalPercent);
+    write('effect-truth', formats.fixed(view.baseline.truth));
     const basis = state.metric === 'normal_coverage' ? 'Population score SD and fixed interval width'
       : `${integers.format(view.paired.replicates)} pairs per size`;
     const measure = element('metric').selectedOptions[0].textContent;
     write('coverage-subtitle', `${measure} · ${comparisonLabel} errors · ${basis}`);
-    element('coverage-readout').classList.toggle('visually-hidden', isInitialView());
     element('coverage-readout').replaceChildren(
-      create('strong', baselinePercent), ' with cancelling errors and ',
+      'Coverage is ', create('strong', baselinePercent), ' with cancelling errors and ',
       create('strong', comparisonPercent), ` with ${comparisonLabel} errors.`,
     );
     const { difference, mcse } = lab.coverageComparison(view, state.metric);
@@ -246,7 +228,7 @@
   function showPrecision(view) {
     const overlap = element('overlap').selectedOptions[0].textContent;
     const rate = element('rate').selectedOptions[0].textContent;
-    write('precision-context', `Table 1. ${integers.format(state.n)} observations · ${overlap} overlap · ${rate}`);
+    write('precision-context', `${integers.format(state.n)} observations · ${overlap} overlap · ${rate}`);
     write('precision-comparison', labels[state.comparison]);
     const rows = precisionFields.map(([label, key, format]) => (
       resultRow(label, format(view.baseline[key], view.baseline), format(view.comparison[key], view.comparison))
@@ -275,18 +257,15 @@
       drawChart(view, baseline, comparison, comparisonLabel);
       showBias(view);
       showPrecision(view);
-      if (isInitialView()) fixedHero(view);
       fixedAvailable = true;
       error.hidden = true;
       error.textContent = '';
     } catch {
       fixedAvailable = false;
       fixedResults.forEach(result => { result.hidden = true; });
-      const overlap = element('overlap').selectedOptions[0].textContent.toLowerCase();
-      const rate = element('rate').selectedOptions[0].textContent;
       error.hidden = false;
-      error.textContent = `Fixed-model results are unavailable for ${size} observations with ${overlap} overlap `
-        + `and ${rate.toLowerCase()} nuisance errors. Choose another setting or run make all to regenerate the data.`;
+      error.textContent = `There are no coverage results for ${size} observations with these settings. `
+        + 'Try a different sample size, overlap, or error setting.';
     }
   }
 
@@ -329,14 +308,13 @@
     const rows = (data.refitSensitivity ?? []).filter(row => row.overlap === overlap.value);
     element('refit-sensitivity').hidden = !rows.length;
     if (!rows.length) return;
-    const { n, seed } = rows[0];
-    write('sensitivity-caption', `Table 3. Near ties at ${integers.format(n)} estimation observations with ${overlap.selectedOptions[0].textContent.toLowerCase()} overlap.`);
-    write('sensitivity-draws', `This sweep uses its own simulation draws (seed ${seed}) at a fixed estimation sample size. `
-      + 'Near-tie frequencies can differ from Table 2 even when the validation settings coincide.');
+    write('sensitivity-caption', `Near ties with ${overlap.selectedOptions[0].textContent.toLowerCase()} overlap.`);
+    write('sensitivity-draws', `This comparison simulates new samples of ${integers.format(rows[0].n)} observations. `
+      + 'The rows vary the number of observations used for validation and how close the prediction errors have to be.');
     element('sensitivity-rows').replaceChildren(...rows.map(row => {
       const counts = `${integers.format(row.tie_count)} / ${integers.format(row.reps_total)}`;
       const pair = `${formats.percent(row.tie_rate)} (${counts})`;
-      return resultRow(integers.format(row.validation_n), String(row.mse_tolerance), pair);
+      return resultRow(integers.format(row.validation_n), amounts.format(row.mse_tolerance), pair);
     }));
   }
 
@@ -346,13 +324,14 @@
     const both = rows.find(row => row.subset === 'tie');
     const population = data.refitIndependentPopulation?.find(row => row.candidate === 'u');
     if (!all || !population) return;
-    write('independent-losses', `Each candidate fits both nuisances with its own covariate. Both population projections `
-      + `have outcome MSE ${formats.four(population.factual_mse)} and Brier score ${formats.four(population.brier)}.`);
-    write('independent-gates', `${integers.format(all.tie_count)} of ${integers.format(all.reps_total)} replicates passed both validation gates. `
-      + `Absolute loss differences may be at most ${all.mse_tolerance} for MSE and ${all.brier_tolerance} for Brier. `
-      + `The MSE gate excluded ${formats.percent(all.mse_fail_rate)} of all replicates and the Brier gate excluded `
-      + `${formats.percent(all.brier_fail_rate)}. A replicate can fail both.`);
-    write('independent-caption', `Table 4. Simulated Wald coverage with ${integers.format(all.n)} estimation `
+    write('independent-losses', `In this separate comparison, each model uses its own variable to predict outcomes and treatment. `
+      + `Both models have an average squared outcome prediction error of ${formats.four(population.factual_mse)} `
+      + `and a treatment prediction error (Brier score) of ${formats.four(population.brier)} in the population.`);
+    write('independent-gates', `The two prediction scores were close enough in ${integers.format(all.tie_count)} of ${integers.format(all.reps_total)} runs. `
+      + `The outcome score can differ by up to ${amounts.format(all.mse_tolerance)} and the treatment score by up to ${amounts.format(all.brier_tolerance)}. `
+      + `The outcome scores were too far apart in ${formats.percent(all.mse_fail_rate)} of runs and the treatment scores in `
+      + `${formats.percent(all.brier_fail_rate)}. Both can happen in the same run.`);
+    write('independent-caption', `Coverage with ${integers.format(all.n)} estimation `
       + `observations and ${integers.format(all.validation_n)} validation observations.`);
     const candidates = [['U-only with q(U)', 'u'], ['V-only with q(V)', 'v']];
     element('independent-rows').replaceChildren(...candidates.map(([label, model]) => (
@@ -386,12 +365,13 @@
         resultRow(label, value(all, allContrast), tieContrast ? value(tie, tieContrast) : '—')
       ));
       const tied = `${integers.format(all.tie_count)} of ${integers.format(all.reps_total)}`;
-      const seed = Number.isSafeInteger(all.seed) ? ` (seed ${all.seed})` : '';
-      write('refit-caption', `Table 2. Refitted coverage at ${scenario}${seed}.`);
-      write('refit-ties', `Near-tied scores in ${tied} replicates (${formats.percent(tieRate)}). `
-        + `Monte Carlo SE ${formats.points(tieMcse)}.`);
-      write('refit-tolerance', `A near tie requires an absolute outcome MSE difference of at most ${all.mse_tolerance} on an independent `
-        + `validation sample of ${integers.format(all.validation_n)} observations. The Brier difference is always zero because the candidates share the same fitted propensity.`);
+      write('refit-caption', `Coverage after refitting with ${scenario}.`);
+      write('refit-readout', `Across all runs, coverage is ${formats.percent(all.coverage_u)} with U and ${formats.percent(all.coverage_v)} with V.`);
+      write('refit-ties', `Prediction errors nearly tie in ${tied} runs (${formats.percent(tieRate)}).`);
+      write('refit-tolerance', `A near tie means the average squared outcome prediction errors differ by at most ${amounts.format(all.mse_tolerance)} `
+        + `on a separate validation sample of ${integers.format(all.validation_n)} observations. `
+        + `The Monte Carlo standard error for the near-tie rate is ${formats.points(tieMcse)}. `
+        + 'Both models share the same fitted treatment probabilities, so their Brier scores are equal.');
       element('refit-rows').replaceChildren(...rows);
       error.hidden = true;
       error.textContent = '';
@@ -399,11 +379,12 @@
     } catch {
       results.hidden = true;
       write('refit-caption', '');
+      write('refit-readout', '');
       write('refit-ties', '');
       write('refit-tolerance', '');
       element('refit-rows').replaceChildren();
       error.hidden = false;
-      error.textContent = `Refitted results are unavailable for ${scenario}. Choose another setting or run make all to regenerate the data.`;
+      error.textContent = `There are no refitting results for ${scenario}. Try a different sample size or overlap setting.`;
     }
   }
 
@@ -455,7 +436,7 @@
       showRefit();
     } else {
       element('refit-error').hidden = false;
-      write('refit-error', 'Refitted results are unavailable. Run make all to regenerate the complete study data.');
+      write('refit-error', 'The refitting results could not load. Reload the page and try again.');
     }
     showIndependentRefit();
     bindDownload('download-fixed', data.coverage);
@@ -465,7 +446,8 @@
     bindDownload('download-sensitivity', data.refitSensitivity);
     bindDownload('download-independent', data.refitIndependentPropensity);
   } catch (error) {
+    console.error(error);
     element('data-error').hidden = false;
-    element('data-error').textContent = error.message;
+    element('data-error').textContent = 'The simulation could not start. Reload the page and try again.';
   }
 }());
