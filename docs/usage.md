@@ -67,13 +67,14 @@ Usage: Rscript --vanilla scripts/compare-aipw.R --prepare <experiment.csv>
        --model-a '~ predictor' --model-b '~ predictor + another'
        [--categorical <column>]
        [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>
-        [--tolerance <difference>]]
+        [--tolerance <difference>] [--run-record <settings.csv>]]
 
 Fit each formula separately in the control and treated training rows.
 Write a CSV of held-out predictions with the original IDs.
 Use the recorded assignment probabilities between 0 and 1.
 Predictors are numeric unless listed with --categorical (repeat as needed).
-Set the campaign ID, snapshot date and unit together to save the report settings in the CSV.
+Set the campaign ID, snapshot date and unit together to save the report settings.
+Use --run-record to save settings separately and start the predictions CSV with its header.
 ```
 
 ## Write a monthly Markdown report
@@ -140,11 +141,12 @@ Rscript --vanilla scripts/compare-aipw.R --report --help
 
 ```text
 Usage: Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv>
-       --output <report.md> [--tolerance <difference>]
+       --output <report.md> [--run-record <settings.csv>] [--tolerance <difference>]
 
 Write one Markdown table for model A, model B and their paired difference.
-The report uses the settings saved in the prediction CSV during --prepare.
-For a plain prediction CSV, supply --unit, --train, --holdout, --model-a and --model-b.
+Use --run-record for the settings saved in a separate file during --prepare.
+If the prediction CSV contains settings, the report uses them directly.
+Without saved settings, supply --unit, --train, --holdout, --model-a and --model-b.
 Set --tolerance in outcome units to judge the paired interval against a symmetric range.
 The report lists any groups with concentrated weights below the table.
 ```
@@ -216,7 +218,68 @@ Archive the original export with the prediction CSV and report. The report recor
 
 The prediction CSV starts with the saved settings, a blank line and then the header and data. Treatment assigned is 1 for an offer and 0 for control. In Excel, import the ID column as text to keep leading zeros such as `00000049`. For analysis in R, skip the settings and start at the prediction header. The comparison and diagnostics commands detect the header automatically.
 
-`--tolerance` is optional and takes a nonnegative number. If the prediction CSV has no saved tolerance, `--report` can take one. A plain prediction CSV still needs the unit, months and formulas on the report command.
+`--tolerance` is optional and takes a nonnegative number. If the prediction CSV has no saved tolerance, `--report` can take one. For manual reporting from a plain CSV, supply the unit, months and formulas on the report command.
+
+## Share prediction rows and a run record
+
+The [synthetic winback experiment](../examples/crm-winback.csv) has 36 members in August for training and 36 in October for the comparison. The outcome is 30-day net margin after coupon cost, in CAD per customer. The offer probabilities are 0.40 for email, 0.50 for SMS and 0.60 for app push. Model B adds app sessions from before assignment.
+
+Use `--run-record` to save the experiment settings in a separate CSV. The prediction file then starts with the header. Set `--campaign-id`, `--snapshot-date` and `--unit` for the run record. The tolerance is optional. The record also keeps the source, column mapping, training and holdout months, and formulas.
+
+```sh
+mkdir -p .work
+model_a='~ prior_margin_30d_cad + prior_orders_30d + crm_channel'
+model_b="$model_a + app_sessions_30d"
+
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-winback.csv \
+  --output .work/winback-predictions.csv --run-record .work/winback-run.csv \
+  --id loyalty_id --date assignment_date --treatment offer_assigned \
+  --probability p_offer --outcome margin_30d_cad --categorical crm_channel \
+  --train 2026-08 --holdout 2026-10 --model-a "$model_a" --model-b "$model_b" \
+  --campaign-id WINBACK-OCT --snapshot-date 2026-12-02 \
+  --unit 'CAD per customer' --tolerance 0.50
+
+Rscript --vanilla scripts/compare-aipw.R --report .work/winback-predictions.csv \
+  --run-record .work/winback-run.csv --output .work/winback-report.md
+
+Rscript --vanilla scripts/compare-aipw.R --scores .work/winback-predictions.csv \
+  --output .work/winback-scores.csv
+```
+
+```text
+Prepared predictions for 36 held-out rows using 36 training rows.
+Wrote .work/winback-predictions.csv.
+Wrote .work/winback-run.csv.
+A minus B is 2.18359 (SE 2.35837, nominal 95% Wald interval [-2.43874, 6.80592]). The paired interval crosses a tolerance boundary.
+Wrote .work/winback-report.md.
+Exported AIPW scores for 36 rows.
+Wrote .work/winback-scores.csv.
+```
+
+The Markdown report gives the tolerance decision and then the three-row comparison.
+
+```markdown
+| Model | Estimated effect | Nominal 95% Wald interval | Mean squared prediction error |
+| --- | ---: | ---: | ---: |
+| A | 1.97458 | [-5.6061, 9.55526] | 86.0961 |
+| B | -0.209011 | [-5.59686, 5.17884] | 92.5339 |
+| A minus B | 2.18359 | [-2.43874, 6.80592] | N/A |
+```
+
+Archive the source export, prediction CSV and run record together. Rerun the report command with the archived pair to recreate the Markdown. The report checks the exact prediction file against the checksum in the record. Use a copy for sorting or edits.
+
+Read the prediction and score CSVs from the first row. In Excel, use Text/CSV import and keep `loyalty_id` as text to preserve leading zeros. In base R, read the UTF-8 lines first and remove the byte order mark from the header.
+
+```r
+rows <- readLines(".work/winback-predictions.csv", encoding = "UTF-8")
+rows[1] <- sub("^\ufeff", "", rows[1])
+predictions <- read.csv(text = rows, encoding = "UTF-8", check.names = FALSE,
+                        colClasses = c(loyalty_id = "character"), na.strings = NULL)
+```
+
+The score CSV has the original ID, `score_a`, `score_b` and `score_a_minus_b`. All three scores use the outcome unit. Join by `loyalty_id` to look up a member. Sort by the absolute value of `score_a_minus_b` to find the largest row differences. The paired estimate is the average of that column.
+
+`--scores` uses the only named column outside the prediction fields as the ID. It can also read the ID name from settings saved inside the CSV. If your file has several extra columns, use `--id loyalty_id` with your ID column name.
 
 ## Export the comparison as CSV
 
@@ -272,6 +335,7 @@ Rscript --vanilla scripts/compare-aipw.R --help
 Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictions.csv>
        Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>
        Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv> [options]
+       Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv> --output <scores.csv> [--id <column>]
 
 Compare two outcome models using predictions on the same held-out observations.
 The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.
@@ -281,7 +345,7 @@ Use --details for CSV output with standard errors and the fitted probability ran
 Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.
 Add --details for one CSV row with the paired result and both groups' weight diagnostics.
 Use --report --help for a three-row Markdown report with the experiment settings.
-Warn on stderr in any mode if one row carries more than 50% of its group's weight
+Comparisons warn on stderr if one row carries more than 50% of its group's weight
 or if a group's weight effective sample size is below 60% of its row count.
 ```
 

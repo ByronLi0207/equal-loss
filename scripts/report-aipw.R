@@ -1,9 +1,10 @@
 report_help <- function() {
   cat("Usage: Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv>",
-      "       --output <report.md> [--tolerance <difference>]", "",
+      "       --output <report.md> [--run-record <settings.csv>] [--tolerance <difference>]", "",
       "Write one Markdown table for model A, model B and their paired difference.",
-      "The report uses the settings saved in the prediction CSV during --prepare.",
-      "For a plain prediction CSV, supply --unit, --train, --holdout, --model-a and --model-b.",
+      "Use --run-record for the settings saved in a separate file during --prepare.",
+      "If the prediction CSV contains settings, the report uses them directly.",
+      "Without saved settings, supply --unit, --train, --holdout, --model-a and --model-b.",
       "Set --tolerance in outcome units to judge the paired interval against a symmetric range.",
       "The report lists any groups with concentrated weights below the table.",
       sep = "\n")
@@ -12,21 +13,33 @@ report_help <- function() {
 report_settings <- c("unit", "train", "holdout", "model-a", "model-b")
 
 parse_report_options <- function(args) {
-  allowed <- paste0("--", c("output", report_settings, "tolerance"))
-  if (length(args) %% 2L != 0L) stop("give each option a value. See --report --help")
-  keys <- args[seq_along(args) %% 2L == 1L]
-  values <- args[seq_along(args) %% 2L == 0L]
-  bad <- which(!keys %in% allowed | startsWith(values, "--") | !nzchar(trimws(values)))[1L]
-  if (!is.na(bad)) stop("check option ", keys[bad], " and its value. See --report --help")
-  duplicate <- anyDuplicated(keys)
-  if (duplicate) stop("set ", keys[duplicate], " once")
-  if (!"--output" %in% keys) stop("supply --output. See --report --help")
-  if (any(grepl("[\r\n]", values[keys != "--output"]))) {
+  allowed <- paste0("--", c("output", report_settings, "tolerance", "run-record"))
+  options <- parse_prediction_output_options(args, "--report", allowed)
+  if (any(grepl("[\r\n]", options[setdiff(names(options), c("output", "run-record"))]))) {
     stop("put each report setting on one line")
   }
-  options <- as.list(setNames(values, substring(keys, 3L)))
   if (!is.null(options$tolerance) && is.na(read_tolerance(options$tolerance))) stop(tolerance_fix)
   options
+}
+
+read_run_record <- function(path) {
+  tryCatch({
+    lines <- read_csv_lines(path)
+    numbers <- which(nzchar(trimws(lines)))
+    if (!length(numbers)) csv_error(1L, 1L, "expected a run record header. Use the original --run-record CSV")
+    first <- numbers[1L]
+    header <- field_values(csv_fields(lines[first], first)[[1L]])
+    if (!identical(tolower(header), c("setting", "value"))) {
+      csv_error(first, "1 and 2", "expected Setting and Value. Use the original --run-record CSV")
+    }
+    read_run_settings(lines[numbers[-1L]], numbers[-1L], sidecar = TRUE)
+  }, error = function(error) {
+    message <- conditionMessage(error)
+    if (!startsWith(message, "cannot read CSV file ")) {
+      message <- paste0(encodeString(path, quote = "'"), ": ", message)
+    }
+    stop(message, call. = FALSE)
+  })
 }
 
 apply_report_settings <- function(options, settings) {
@@ -73,12 +86,15 @@ write_model_report <- function(input, options, comparisons, paired, arms, weight
                                tolerance_note, paired_interval) {
   path <- options$output
   check_output_path(path, input)
+  separate_record <- !is.null(options$`run-record`)
+  if (separate_record) check_output_path(path, options$`run-record`)
 
   model_row <- function(label, stats) {
     sprintf("| %s | %.6g | [%.6g, %.6g] | %.6g |", label, stats["ate"],
             stats["ci_lower"], stats["ci_upper"], stats["mse"])
   }
   run_context <- character()
+  column_context <- character()
   if (!is.null(options$run)) {
     record <- options$run
     roles <- c(id = "ID", date = "date", treatment = "treatment", probability = "probability", outcome = "outcome")
@@ -87,13 +103,16 @@ write_model_report <- function(input, options, comparisons, paired, arms, weight
     }, character(1))
     run_context <- c(paste("- Source CSV:", markdown_code(record$source)),
                      paste("- Campaign ID:", markdown_code(record$`campaign-id`)),
-                     paste("- Snapshot date:", record$`snapshot-date`),
-                     paste("- Column mapping:", paste(mapping, collapse = ", ")))
+                     paste("- Snapshot date:", record$`snapshot-date`))
+    column_context <- paste("- Column mapping:", paste(mapping, collapse = ", "))
     if (length(record$categorical)) {
       predictors <- vapply(record$categorical, markdown_code, character(1))
-      run_context <- c(run_context, paste("- Categorical predictors:", paste(predictors, collapse = ", ")))
+      column_context <- c(column_context, paste("- Categorical predictors:", paste(predictors, collapse = ", ")))
     }
-    run_context <- c(run_context, paste("- Run record version:", run_version))
+    if (!separate_record) {
+      run_context <- c(run_context, column_context, paste("- Run record version:", run_version))
+      column_context <- character()
+    }
   }
   tolerance_range <- NULL
   if (!is.null(tolerance_note)) {
@@ -103,6 +122,7 @@ write_model_report <- function(input, options, comparisons, paired, arms, weight
   }
   lines <- c(
     "# Held-out model comparison", "",
+    if (separate_record) c(paired_conclusion(paired, tolerance_note), ""),
     paste0("- Prediction file: ", markdown_code(gsub("[\r\n]", " ", basename(input)))),
     run_context,
     paste0("- Outcome unit: ", markdown_code(options$unit),
@@ -119,10 +139,11 @@ write_model_report <- function(input, options, comparisons, paired, arms, weight
     model_row("A", comparisons[, "a"]), model_row("B", comparisons[, "b"]),
     sprintf("| A minus B | %.6g | %s | N/A |", paired["delta_ate"], paired_interval)
   )
-  if (!is.null(tolerance_note)) lines <- c(lines, "", tolerance_note)
+  if (!separate_record && !is.null(tolerance_note)) lines <- c(lines, "", tolerance_note)
   if (length(weight_warnings)) {
     lines <- c(lines, "", paste0("Concentrated weights in ", paste(weight_warnings, collapse = ", "),
                                  ". Check fitted probabilities and treatment overlap."))
   }
+  if (length(column_context)) lines <- c(lines, "", column_context)
   write_output_lines(lines, path)
 }

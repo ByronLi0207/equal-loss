@@ -9,12 +9,13 @@ prepare_help <- function() {
       "       --model-a '~ predictor' --model-b '~ predictor + another'",
        "       [--categorical <column>]",
        "       [--campaign-id <id> --snapshot-date <YYYY-MM-DD> --unit <outcome unit>",
-       "        [--tolerance <difference>]]", "",
+       "        [--tolerance <difference>] [--run-record <settings.csv>]]", "",
       "Fit each formula separately in the control and treated training rows.",
       "Write a CSV of held-out predictions with the original IDs.",
       "Use the recorded assignment probabilities between 0 and 1.",
       "Predictors are numeric unless listed with --categorical (repeat as needed).",
-       "Set the campaign ID, snapshot date and unit together to save the report settings in the CSV.",
+       "Set the campaign ID, snapshot date and unit together to save the report settings.",
+       "Use --run-record to save settings separately and start the predictions CSV with its header.",
       sep = "\n")
 }
 
@@ -23,7 +24,7 @@ parse_prepare_options <- function(args) {
   keys <- args[seq_along(args) %% 2L == 1L]
   values <- args[seq_along(args) %% 2L == 0L]
   record_options <- c("campaign-id", "snapshot-date", "unit", "tolerance")
-  allowed <- paste0("--", c(prepare_options, "categorical", "format", record_options))
+  allowed <- paste0("--", c(prepare_options, "categorical", "format", record_options, "run-record"))
   bad <- which(!keys %in% allowed | startsWith(values, "--") | !nzchar(trimws(values)))[1L]
   if (!is.na(bad)) stop("check option ", keys[bad], " and its value. See --prepare --help")
   keys <- substring(keys, 3L)
@@ -38,7 +39,7 @@ parse_prepare_options <- function(args) {
   }
   if (!is.null(options$format) && options$format != "csv") stop("set --format to csv")
   validate_months(options$train, options$holdout)
-  if (any(record_options[record_options != "unit"] %in% keys)) {
+  if (any(c(setdiff(record_options, "unit"), "run-record") %in% keys)) {
     missing <- setdiff(record_options[1:3], keys)
     if (length(missing)) stop("supply --", missing[1L], " to save the report settings")
     if (any(grepl("[\r\n]", values[keys != "output"]))) stop("put each saved setting on one line")
@@ -109,28 +110,40 @@ predict_experiment <- function(formula, variables, data, outcome, training, hold
   predicted
 }
 
-write_experiment <- function(result, path, input, settings = NULL) {
+write_experiment <- function(result, path, input, settings = NULL, run_record = NULL) {
   check_output_path(path, input)
-  quote_csv <- function(value) paste0('"', gsub('"', '""', value, fixed = TRUE), '"')
-  columns <- lapply(result, function(column) {
-    if (!is.numeric(column)) return(quote_csv(column))
-    text <- sprintf("%.15g", column)
-    # Keep a probability just below 1, and other values that need more digits.
-    rounded <- as.numeric(text) != column
-    text[rounded] <- sprintf("%.17g", column[rounded])
-    text
-  })
   preamble <- character()
   if (!is.null(settings)) {
     settings <- settings[names(run_labels)]
     labels <- rep(unname(run_labels), lengths(settings))
-    preamble <- c(paste0("Equal-loss run,", run_version, ",,,,,,"),
-                  paste0(quote_csv(labels), ",", quote_csv(unlist(settings, use.names = FALSE)), ",,,,,,"), "")
+    values <- unlist(settings, use.names = FALSE)
+    if (is.null(run_record)) {
+      preamble <- c(paste0("Equal-loss run,", run_version, ",,,,,,"),
+                    paste0(quote_csv(labels), ",", quote_csv(values), ",,,,,,"), "")
+    }
   }
-  lines <- c(preamble, paste(quote_csv(names(result)), collapse = ","),
-             do.call(paste, c(unname(columns), sep = ",")))
+  lines <- c(preamble, csv_output_lines(result))
   lines[1L] <- paste0("\ufeff", lines[1L])
-  write_output_lines(lines, path)
+  if (is.null(run_record)) {
+    write_output_lines(lines, path)
+  } else {
+    check_output_path(run_record, input, "--run-record")
+    predictions_file <- stage_output_lines(lines, path)
+    on.exit(unlink(predictions_file))
+    # The final paths may not exist yet. Use the staged file to test case sensitivity.
+    case_alias <- file.path(dirname(predictions_file), toupper(basename(predictions_file)))
+    check_output_path(run_record, path, "--run-record", ignore_case = file.exists(case_alias))
+    checksum <- unname(tools::md5sum(predictions_file))
+    record <- list(Setting = c(unname(run_record_fields), labels),
+                   Value = c(run_version, checksum, values))
+    record_lines <- csv_output_lines(record)
+    record_lines[1L] <- paste0("\ufeff", record_lines[1L])
+    record_file <- stage_output_lines(record_lines, run_record)
+    on.exit(unlink(record_file), add = TRUE)
+    publish_output(predictions_file, path)
+    check_output_path(run_record, path, "--run-record")
+    publish_output(record_file, run_record)
+  }
 }
 
 prepare_experiment <- function(input, options) {
@@ -214,10 +227,11 @@ prepare_experiment <- function(input, options) {
     settings$categorical <- table$labels[match(unique(categorical), table$header)]
     names(result)[-1L] <- predicted_columns
   }
-  write_experiment(result, options$output, input, settings)
+  write_experiment(result, options$output, input, settings, options$`run-record`)
   cat(sprintf("Prepared predictions for %d held-out rows using %d training rows.\n",
               length(holdout), length(training)))
   cat("Wrote ", options$output, ".\n", sep = "")
+  if (!is.null(options$`run-record`)) cat("Wrote ", options$`run-record`, ".\n", sep = "")
 }
 
 prepare_command <- function(args) {

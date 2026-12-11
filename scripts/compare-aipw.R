@@ -4,12 +4,24 @@ csv_error <- function(line, column, message) {
        call. = FALSE)
 }
 
-read_csv_lines <- function(path) {
+prediction_checksum <- function(bytes) {
+  if ("bytes" %in% names(formals(tools::md5sum))) return(tools::md5sum(bytes = bytes))
+  scratch <- tempfile()
+  on.exit(unlink(scratch))
+  writeBin(bytes, scratch)
+  unname(tools::md5sum(scratch))
+}
+
+read_csv_lines <- function(path, checksum = NULL) {
   unreadable <- function(condition) {
     stop("cannot read CSV file ", encodeString(path, quote = "'"), call. = FALSE)
   }
   bytes <- tryCatch(readBin(path, "raw", n = file.size(path)),
                     error = unreadable, warning = unreadable)
+  if (!is.null(checksum) && !identical(prediction_checksum(bytes), checksum)) {
+    stop("the prediction CSV does not match the run record. Use the original files from the same --prepare run",
+         call. = FALSE)
+  }
   nul <- grepRaw(as.raw(0), bytes, fixed = TRUE)[1L]
   if (!is.na(nul)) {
     breaks <- which(bytes[seq_len(nul - 1L)] == as.raw(10))
@@ -104,9 +116,11 @@ run_labels <- c(source = "Source CSV", `campaign-id` = "Campaign ID", `snapshot-
                 holdout = "Holdout month", `model-a` = "Model A formula", `model-b` = "Model B formula",
                 tolerance = "Tolerance")
 run_version <- "1"
+run_record_fields <- c(version = "Run record version", checksum = "Prediction checksum")
 prediction_fields <- c(y = "Observed outcome", a = "Treatment assigned", q = "Assignment probability",
                        m0_a = "Model A control prediction", m1_a = "Model A treatment prediction",
                        m0_b = "Model B control prediction", m1_b = "Model B treatment prediction")
+score_fields <- c("score_a", "score_b", "score_a_minus_b")
 
 valid_snapshot <- function(value) {
   grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", value) &&
@@ -124,22 +138,30 @@ read_tolerance <- function(value) {
 
 tolerance_fix <- "use a finite nonnegative tolerance in outcome units with a decimal point"
 
-read_run_settings <- function(lines, numbers) {
+read_run_settings <- function(lines, numbers, sidecar = FALSE) {
   fields <- csv_fields(lines, numbers)
+  labels <- if (sidecar) c(run_record_fields, run_labels) else run_labels
+  width <- if (sidecar) 2L else 8L
   settings <- list(categorical = character())
   for (i in seq_along(fields)) {
     values <- field_values(fields[[i]], preserve_quoted_spaces = TRUE)
-    if (length(values) != 8L || any(nzchar(values[3:8]))) {
+    if (length(values) != width || any(nzchar(values[-(1:2)]))) {
       csv_error(numbers[i], 1L, "expected one saved setting and its value. Use the original --prepare CSV")
     }
     label <- values[1L]
-    key <- names(run_labels)[match(label, run_labels)]
+    key <- names(labels)[match(label, labels)]
     if (is.na(key)) csv_error(numbers[i], 1L, "unknown saved setting. Use the original --prepare CSV")
     if (key != "categorical" && !is.null(settings[[key]])) {
       csv_error(numbers[i], 1L, "duplicate saved setting. Use the original --prepare CSV")
     }
     value <- values[2L]
     if (!nzchar(trimws(value))) csv_error(numbers[i], 2L, paste("supply a value for", label))
+    if (key == "version" && value != run_version) {
+      csv_error(numbers[i], 2L, "unsupported run record version. Use a compatible version of equal-loss")
+    }
+    if (key == "checksum" && !grepl("^[0-9a-f]{32}$", value)) {
+      csv_error(numbers[i], 2L, "expected a prediction checksum. Use the original run record")
+    }
     if (key == "snapshot-date" && !valid_snapshot(value)) {
       csv_error(numbers[i], 2L, "use a valid snapshot date in YYYY-MM-DD format")
     }
@@ -152,10 +174,10 @@ read_run_settings <- function(lines, numbers) {
     if (key == "tolerance" && is.na(read_tolerance(value))) csv_error(numbers[i], 2L, tolerance_fix)
     settings[[key]] <- c(settings[[key]], value)
   }
-  missing <- setdiff(names(run_labels), c(names(settings), "tolerance"))
+  missing <- setdiff(names(labels), c(names(settings), "tolerance"))
   if (length(missing)) {
-    csv_error(tail(numbers, 1L) + 1L, 1L,
-              paste0("missing saved setting '", run_labels[[missing[1L]]], "'. Use the original --prepare CSV"))
+    csv_error(tail(c(1L, numbers), 1L) + 1L, 1L,
+              paste0("missing saved setting '", labels[[missing[1L]]], "'. Use the original --prepare CSV"))
   }
   if (settings$train >= settings$holdout) {
     holdout_row <- which(vapply(fields, function(row) field_values(row[1L]) == run_labels[["holdout"]], logical(1)))
@@ -164,13 +186,16 @@ read_run_settings <- function(lines, numbers) {
   settings
 }
 
-read_csv_table <- function(path, required, allow_run = FALSE) {
-  lines <- read_csv_lines(path)
+read_csv_table <- function(path, required, allow_run = FALSE, alternate = NULL, checksum = NULL) {
+  lines <- read_csv_lines(path, checksum)
   line_numbers <- which(nzchar(trimws(lines)))
   if (!length(line_numbers)) csv_error(1L, 1L, "expected a CSV header")
   settings <- NULL
   first <- line_numbers[1L]
   if (allow_run && grepl("^Equal-loss run,[^,]*,,,,,,$", lines[first])) {
+    if (!is.null(checksum)) {
+      csv_error(first, 1L, "this CSV already contains saved settings. Omit --run-record")
+    }
     if (lines[first] != paste0("Equal-loss run,", run_version, ",,,,,,")) {
       csv_error(first, 2L, "unsupported run record version. Use a compatible version of equal-loss")
     }
@@ -183,6 +208,7 @@ read_csv_table <- function(path, required, allow_run = FALSE) {
     line_numbers <- line_numbers[line_numbers > separator]
     if (!length(line_numbers)) csv_error(separator + 1L, 1L, "expected a prediction header")
     required <- c(settings$id, unname(prediction_fields))
+    alternate <- NULL
   }
   header_line <- line_numbers[1L]
   # Delimiters inside quoted column names do not indicate the export format.
@@ -203,6 +229,10 @@ read_csv_table <- function(path, required, allow_run = FALSE) {
   duplicate <- anyDuplicated(header)
   if (duplicate) csv_error(header_line, duplicate, "duplicate column name")
   required_keys <- tolower(required)
+  if (!is.null(alternate) && !all(required_keys %in% header) && all(tolower(alternate) %in% header)) {
+    required <- alternate
+    required_keys <- tolower(required)
+  }
   missing <- required[match(setdiff(required_keys, header), required_keys)]
   if (length(missing)) {
     problem <- if (length(missing) == 1L) "required column is missing." else "required columns are missing."
@@ -225,14 +255,23 @@ read_csv_table <- function(path, required, allow_run = FALSE) {
   list(data = data, header = header, labels = labels, lines = line_numbers, settings = settings)
 }
 
-read_predictions <- function(path) {
+read_predictions <- function(path, run = NULL, scores = FALSE, id = NULL) {
   required <- names(prediction_fields)
-  table <- read_csv_table(path, required, allow_run = TRUE)
-  columns <- if (is.null(table$settings)) required else tolower(prediction_fields)
+  friendly <- unname(prediction_fields)
+  table <- if (is.null(run)) {
+    read_csv_table(path, required, allow_run = TRUE, alternate = friendly)
+  } else {
+    read_csv_table(path, c(run$id, friendly), allow_run = TRUE, checksum = run$checksum)
+  }
+  columns <- if (is.null(run) && is.null(table$settings) && all(required %in% table$header)) {
+    required
+  } else {
+    tolower(friendly)
+  }
   line_numbers <- table$lines
   predictions <- setNames(lapply(seq_along(required), function(i) {
     index <- match(columns[i], table$header)
-    label <- if (is.null(table$settings)) required[i] else table$labels[index]
+    label <- if (identical(columns, required)) required[i] else table$labels[index]
     numeric_column(table$data[, index], label, line_numbers[-1L], role = required[i])
   }), required)
   if (!all(0:1 %in% predictions$a)) {
@@ -240,6 +279,29 @@ read_predictions <- function(path) {
   }
   attr(predictions, "line_numbers") <- line_numbers[-1L]
   attr(predictions, "run_settings") <- table$settings
+  if (scores) {
+    candidates <- which(nzchar(table$header) & !table$header %in% columns)
+    if (is.null(id)) id <- table$settings$id
+    if (is.null(id) && length(candidates) != 1L) {
+      csv_error(line_numbers[1L], "'ID'", "supply --id with the name of the original ID column")
+    }
+    index <- if (is.null(id)) candidates else match(tolower(trimws(id)), table$header)
+    if (!index %in% candidates) {
+      csv_error(line_numbers[1L], encodeString(id, quote = "'"),
+                "choose an existing ID column with --id")
+    }
+    label <- table$labels[index]
+    if (tolower(label) %in% score_fields) {
+      csv_error(line_numbers[1L], encodeString(label, quote = "'"),
+                "this name is used in the score output. Rename the ID column")
+    }
+    ids <- field_values(table$data[, index], preserve_quoted_spaces = TRUE)
+    blank <- which(!nzchar(trimws(ids)))[1L]
+    if (!is.na(blank)) csv_error(line_numbers[blank + 1L], encodeString(label, quote = "'"), "supply an ID")
+    duplicate <- anyDuplicated(ids)
+    if (duplicate) csv_error(line_numbers[duplicate + 1L], encodeString(label, quote = "'"), "use a unique ID")
+    attr(predictions, "ids") <- setNames(list(ids), label)
+  }
   predictions
 }
 
@@ -306,7 +368,7 @@ comparison_statistics <- function(data, candidate) {
   statistics
 }
 
-paired_statistics <- function(data) {
+paired_scores <- function(data) {
   differences_at_scale <- function(scale) {
     # The shared outcome cancels before weighting the prediction differences.
     m0 <- data$m0_a / scale - data$m0_b / scale
@@ -330,8 +392,14 @@ paired_statistics <- function(data) {
                        "Check fitted probabilities or use larger units to make the predictions smaller."),
                  line), call. = FALSE)
   }
-  estimate <- mean(differences) * scale
-  se <- score_standard_error(differences) * scale
+  list(differences = differences, scale = scale)
+}
+
+paired_statistics <- function(data) {
+  scores <- paired_scores(data)
+  differences <- scores$differences
+  estimate <- mean(differences) * scores$scale
+  se <- score_standard_error(differences) * scores$scale
   margin <- stats::qnorm(.975) * se
   statistics <- c(n = length(differences), delta_ate = estimate, delta_se = se,
                   delta_ci_lower = estimate - margin, delta_ci_upper = estimate + margin)
@@ -391,6 +459,12 @@ format_paired_interval <- function(paired, tolerance = NULL) {
   sprintf("[%s, %s]", displayed[1L], displayed[2L])
 }
 
+paired_conclusion <- function(paired, tolerance_note = NULL) {
+  if (!is.null(tolerance_note)) return(tolerance_note)
+  excludes_zero <- paired["delta_ci_lower"] > 0 || paired["delta_ci_upper"] < 0
+  sprintf("The interval %s zero.", if (excludes_zero) "excludes" else "includes")
+}
+
 print_diagnostics <- function(paired, arms, details, tolerance_note = NULL,
                               paired_interval = format_paired_interval(paired)) {
   if (details) {
@@ -400,15 +474,10 @@ print_diagnostics <- function(paired, arms, details, tolerance_note = NULL,
     columns <- sub("\\.", "_", names(statistics))
     cat(paste(columns, collapse = ","), paste(sprintf("%.15g", statistics), collapse = ","), sep = "\n")
   } else {
-    excludes_zero <- paired["delta_ci_lower"] > 0 || paired["delta_ci_upper"] < 0
-    conclusion <- if (is.null(tolerance_note)) {
-      sprintf("The interval %s zero.", if (excludes_zero) "excludes" else "includes")
-    } else {
-      tolerance_note
-    }
     cat(sprintf(paste("A minus B is %.6g (SE %.6g, nominal 95%% Wald interval %s).",
                       "%s"),
-                paired["delta_ate"], paired["delta_se"], paired_interval, conclusion), "\n", sep = "")
+                paired["delta_ate"], paired["delta_se"], paired_interval,
+                paired_conclusion(paired, tolerance_note)), "\n", sep = "")
   }
 }
 
@@ -429,24 +498,93 @@ validate_months <- function(train, holdout) {
   }
 }
 
-check_output_path <- function(path, input) {
-  if (normalizePath(input, mustWork = TRUE) == normalizePath(path, mustWork = FALSE)) {
-    stop("choose an --output path different from the input")
+check_output_path <- function(path, input, option = "--output", ignore_case = FALSE) {
+  identity <- function(file) {
+    file <- path.expand(file)
+    if (file.exists(file)) return(normalizePath(file, winslash = "/", mustWork = TRUE))
+    file.path(normalizePath(dirname(file), winslash = "/", mustWork = FALSE), basename(file))
+  }
+  paths <- c(identity(input), identity(path))
+  if (ignore_case) paths <- tolower(paths)
+  if (paths[1L] == paths[2L]) {
+    stop("choose an ", option, " path different from the input: ", encodeString(input, quote = "'"))
   }
   if (dir.exists(path) || !dir.exists(dirname(path))) {
-    stop("choose an --output file in an existing directory: ", encodeString(path, quote = "'"))
+    stop("choose an ", option, " file in an existing directory: ", encodeString(path, quote = "'"))
   }
 }
 
-write_output_lines <- function(lines, path) {
+output_error <- function(path) {
+  stop("could not write ", encodeString(path, quote = "'"), ". Check the output path and permissions")
+}
+
+stage_output_lines <- function(lines, path) {
   scratch <- tempfile(tmpdir = dirname(path))
-  on.exit(unlink(scratch))
   write_error <- function(...) {
-    stop("could not write ", encodeString(path, quote = "'"), ". Check the output path and permissions")
+    unlink(scratch)
+    output_error(path)
   }
   tryCatch(writeLines(enc2utf8(lines), scratch, useBytes = TRUE),
            error = write_error, warning = write_error)
-  if (!suppressWarnings(file.rename(scratch, path))) write_error()
+  scratch
+}
+
+publish_output <- function(scratch, path) {
+  if (!suppressWarnings(file.rename(scratch, path))) output_error(path)
+}
+
+write_output_lines <- function(lines, path) {
+  scratch <- stage_output_lines(lines, path)
+  on.exit(unlink(scratch))
+  publish_output(scratch, path)
+}
+
+quote_csv <- function(value) paste0('"', gsub('"', '""', value, fixed = TRUE), '"')
+
+csv_output_lines <- function(result) {
+  columns <- lapply(result, function(column) {
+    if (!is.numeric(column)) return(quote_csv(column))
+    text <- sprintf("%.15g", column)
+    # Keep a probability just below 1, and other values that need more digits.
+    rounded <- as.numeric(text) != column
+    text[rounded] <- sprintf("%.17g", column[rounded])
+    text
+  })
+  c(paste(quote_csv(names(result)), collapse = ","), do.call(paste, c(unname(columns), sep = ",")))
+}
+
+parse_prediction_output_options <- function(args, mode, allowed) {
+  if (length(args) %% 2L != 0L) stop("give each option a value. See ", mode, " --help")
+  keys <- args[seq_along(args) %% 2L == 1L]
+  values <- args[seq_along(args) %% 2L == 0L]
+  bad <- which(!keys %in% allowed | startsWith(values, "--") | !nzchar(trimws(values)))[1L]
+  if (!is.na(bad)) stop("check option ", keys[bad], " and its value. See ", mode, " --help")
+  duplicate <- anyDuplicated(keys)
+  if (duplicate) stop("set ", keys[duplicate], " once")
+  if (!"--output" %in% keys) stop("supply --output. See ", mode, " --help")
+  as.list(setNames(values, substring(keys, 3L)))
+}
+
+score_usage <- "       Rscript --vanilla scripts/compare-aipw.R --scores <predictions.csv> --output <scores.csv> [--id <column>]"
+
+write_scores <- function(input, options, data) {
+  path <- options$output
+  check_output_path(path, input)
+  ids <- attr(data, "ids")
+  a <- comparison_scores(data, "a")
+  b <- comparison_scores(data, "b")
+  paired <- paired_scores(data)
+  difference <- paired$differences * paired$scale
+  bad <- which(!is.finite(difference))[1L]
+  if (!is.na(bad)) {
+    csv_error(attr(data, "line_numbers")[bad], "'score_a_minus_b'",
+              "paired AIPW score exceeds the finite numeric range. Use larger outcome units")
+  }
+  lines <- csv_output_lines(c(ids, setNames(list(a, b, difference), score_fields)))
+  lines[1L] <- paste0("\ufeff", lines[1L])
+  write_output_lines(lines, path)
+  cat(sprintf("Exported AIPW scores for %d rows.\n", length(a)))
+  cat("Wrote ", path, ".\n", sep = "")
 }
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -458,7 +596,7 @@ usage <- "Usage: Rscript --vanilla scripts/compare-aipw.R [--details] <predictio
 diagnostics_usage <- "       Rscript --vanilla scripts/compare-aipw.R --diagnostics [--details] <predictions.csv>"
 report_usage <- "       Rscript --vanilla scripts/compare-aipw.R --report <predictions.csv> [options]"
 if (identical(args, "--help")) {
-  cat(usage, diagnostics_usage, report_usage, "",
+  cat(usage, diagnostics_usage, report_usage, score_usage, "",
       "Compare two outcome models using predictions on the same held-out observations.",
       "The CSV needs y,a,q,m0_a,m1_a,m0_b,m1_b and rows from both treatment groups.",
       'Use a period as the decimal mark. A quoted "1,240" is read as 1240.',
@@ -467,7 +605,7 @@ if (identical(args, "--help")) {
       "Use --diagnostics for the paired A minus B estimate and nominal 95% Wald interval.",
       "Add --details for one CSV row with the paired result and both groups' weight diagnostics.",
       "Use --report --help for a three-row Markdown report with the experiment settings.",
-      sprintf("Warn on stderr in any mode if one row carries more than %.0f%% of its group's weight",
+      sprintf("Comparisons warn on stderr if one row carries more than %.0f%% of its group's weight",
               100 * weight_share_limit),
       sprintf("or if a group's weight effective sample size is below %.0f%% of its row count.",
               100 * weight_ess_fraction_limit),
@@ -475,16 +613,25 @@ if (identical(args, "--help")) {
   quit(save = "no", status = 0L)
 }
 report <- identical(head(args, 1L), "--report")
+scores <- identical(head(args, 1L), "--scores")
 diagnostics <- details <- FALSE
-if (report) {
-  source(file.path(script_root(), "scripts", "report-aipw.R"))
+if (report || scores) {
+  mode <- args[1L]
+  if (report) source(file.path(script_root(), "scripts", "report-aipw.R"))
   args <- args[-1L]
   if (identical(args, "--help")) {
-    report_help()
+    if (report) {
+      report_help()
+    } else {
+      cat(sub("^ +", "Usage: ", score_usage), "",
+          "Write the original ID and each row's AIPW scores in outcome units.",
+          "Use --id to select the ID when the CSV has extra columns.",
+          sep = "\n")
+    }
     quit(save = "no", status = 0L)
   }
   if (!length(args) || startsWith(args[1L], "--")) {
-    cat("Supply a predictions CSV. See --report --help.\n", file = stderr())
+    cat("Supply a predictions CSV. See ", mode, " --help.\n", sep = "", file = stderr())
     quit(save = "no", status = 2L)
   }
 } else {
@@ -500,9 +647,18 @@ if (report) {
 }
 tryCatch({
   report_options <- if (report) parse_report_options(args[-1L])
+  score_options <- if (scores) parse_prediction_output_options(args[-1L], "--scores", c("--output", "--id"))
+  run <- if (!is.null(report_options$`run-record`)) read_run_record(report_options$`run-record`)
   source(file.path(script_root(), "R", "fixed.R"))
-  data <- read_predictions(args[1L])
-  if (report) report_options <- apply_report_settings(report_options, attr(data, "run_settings"))
+  data <- read_predictions(args[1L], run, scores, score_options$id)
+  if (scores) {
+    write_scores(args[1L], score_options, data)
+    quit(save = "no", status = 0L)
+  }
+  if (report) {
+    if (is.null(run)) run <- attr(data, "run_settings")
+    report_options <- apply_report_settings(report_options, run)
+  }
   if (diagnostics || report) paired <- paired_statistics(data)
   if (!diagnostics) {
     comparisons <- vapply(c("a", "b"), function(candidate) {
