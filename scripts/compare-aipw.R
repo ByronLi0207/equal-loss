@@ -22,6 +22,11 @@ read_csv_lines <- function(path, checksum = NULL) {
     stop("the prediction CSV does not match the run record. Use the original files from the same --prepare run",
          call. = FALSE)
   }
+  bom <- head(bytes, 2L)
+  if (identical(bom, as.raw(c(0xff, 0xfe))) || identical(bom, as.raw(c(0xfe, 0xff))) ||
+      identical(head(bytes, 4L), as.raw(c(0x00, 0x00, 0xfe, 0xff)))) {
+    csv_error(1L, 1L, "expected UTF-8 but found a UTF-16 or UTF-32 byte order mark. Save the CSV as UTF-8")
+  }
   nul <- grepRaw(as.raw(0), bytes, fixed = TRUE)[1L]
   if (!is.na(nul)) {
     breaks <- which(bytes[seq_len(nul - 1L)] == as.raw(10))
@@ -76,20 +81,48 @@ field_values <- function(fields, preserve_quoted_spaces = FALSE) {
   values
 }
 
+probabilities_near_one <- function(text, numbers) {
+  # The decimal parser can lose the small complement of a probability near one.
+  rows <- which(numbers >= .99 & numbers <= 1)
+  if (!length(rows)) return(numbers)
+  mantissa <- sub("[eE].*$", "", text[rows])
+  exponent <- sub("^[^eE]*[eE]?", "", text[rows])
+  exponent[!nzchar(exponent)] <- "0"
+  fractional <- sub("^[^.]*\\.?", "", mantissa)
+  digits <- sub("^0+", "", gsub("[+.]", "", mantissa))
+  # For these near-one values, all significant digits are fractional below one.
+  below_one <- nchar(digits) + as.numeric(exponent) == nchar(fractional)
+  digits <- digits[below_one]
+  # The decimal complement is the nines' complement plus one in the last place.
+  complement <- as.numeric(paste0("0.", chartr("0123456789", "9876543210", digits)))
+  numbers[rows[below_one]] <- 1 - (complement + 10^(-nchar(digits)))
+  numbers
+}
+
 numeric_column <- function(fields, name, line_numbers, role = name) {
-  values <- field_values(fields)
+  values <- trimws(field_values(fields), whitespace = "[\\h\\v]")
   numeric_values <- values
   if (role == "a") {
     treatment <- tolower(values)
     numeric_values[treatment %in% c("true", "pass")] <- "1"
     numeric_values[treatment %in% c("false", "fail")] <- "0"
   }
-  percent <- role %in% c("q", "assignment_probability") & endsWith(values, "%")
-  numeric_values[percent] <- trimws(sub("%$", "", values[percent]))
+  probability <- role %in% c("q", "assignment_probability")
+  percent <- probability & endsWith(values, "%")
+  numeric_values[percent] <- trimws(sub("%$", "", values[percent]), whitespace = "[\\h\\v]")
   column <- encodeString(name, quote = "'")
   pattern <- "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
-  numbers <- suppressWarnings(as.numeric(gsub(",", "", numeric_values, fixed = TRUE)))
-  bad <- which(!grepl(pattern, numeric_values, perl = TRUE) | !is.finite(numbers))[1L]
+  # A nonzero value beginning with a zero and a single comma looks like a decimal.
+  comma_decimal <- grepl("^[+-]?0+,[0-9]*[1-9][0-9]*(?:[eE][+-]?[0-9]+)?$", numeric_values, perl = TRUE)
+  number_text <- gsub(",", "", numeric_values, fixed = TRUE)
+  number_text[comma_decimal | !grepl(pattern, numeric_values, perl = TRUE)] <- NA_character_
+  if (any(percent)) {
+    # Pad the integer part and move the decimal point two places before rounding.
+    padded <- sub("^([+-]?)([0-9]*)(?:\\.|(?=[eE]|$))", "\\100\\2.", number_text[percent], perl = TRUE)
+    number_text[percent] <- sub("([0-9]{2})\\.", ".\\1", padded)
+  }
+  numbers <- suppressWarnings(as.numeric(number_text))
+  bad <- which(!is.finite(numbers))[1L]
   if (!is.na(bad)) {
     if (toupper(values[bad]) %in% c("", "NA", "N/A", "#N/A", "NULL")) {
       replacement <- switch(role,
@@ -101,8 +134,12 @@ numeric_column <- function(fields, name, line_numbers, role = name) {
                             predictor = "a numeric predictor", "the fitted outcome")
       csv_error(line_numbers[bad], column, paste("missing value. Supply", replacement))
     }
-    csv_error(line_numbers[bad], column,
-              "expected a finite number. Use a decimal point and quote numbers with thousands separators")
+    fix <- if (probability) {
+      "Use a decimal point, for example 0.0005 or 0.05%"
+    } else {
+      "Use a decimal point, for example 0.050, and quote numbers with thousands separators"
+    }
+    csv_error(line_numbers[bad], column, paste("expected a finite number.", fix))
   }
   zero <- which(numbers == 0)
   bad <- zero[which(grepl("^[^eE]*[1-9]", numeric_values[zero]))[1L]]
@@ -113,10 +150,13 @@ numeric_column <- function(fields, name, line_numbers, role = name) {
     bad <- which(!numbers %in% 0:1)[1L]
     if (!is.na(bad)) csv_error(line_numbers[bad], column, "expected 0 or 1")
   }
-  if (role %in% c("q", "assignment_probability")) {
-    numbers[percent] <- numbers[percent] / 100
+  if (probability) {
+    numbers <- probabilities_near_one(number_text, numbers)
     bad <- which(numbers <= 0 | numbers >= 1)[1L]
-    if (!is.na(bad)) csv_error(line_numbers[bad], column, "expected a probability strictly between 0 and 1")
+    if (!is.na(bad)) {
+      csv_error(line_numbers[bad], column,
+                "expected a probability strictly between 0 and 1. Check that the source probability is greater than 0% and less than 100%")
+    }
   }
   numbers
 }
@@ -351,6 +391,11 @@ comparison_scores <- function(data, candidate) {
 }
 
 score_standard_error <- function(scores) {
+  limits <- range(scores)
+  if (limits[2L] - limits[1L] <= max(abs(limits)) / 2) {
+    # Nearby scores subtract exactly. Center them before the mean can round away their spread.
+    scores <- scores - limits[1L]
+  }
   spread <- stats::sd(scores)
   score_scale <- 1
   if (!is.finite(spread) || spread < sqrt(.Machine$double.xmin)) {
@@ -521,6 +566,14 @@ paired_conclusion <- function(paired, tolerance_note = NULL) {
   sprintf("The interval %s zero.", if (excludes_zero) "excludes" else "includes")
 }
 
+format_detail_numbers <- function(statistics) {
+  text <- sprintf("%.15g", statistics)
+  probability <- grepl("(^|\\.)q_(min|max)$", names(statistics))
+  rounded_to_one <- probability & text == "1" & statistics < 1
+  text[rounded_to_one] <- sprintf("%.17g", statistics[rounded_to_one])
+  text
+}
+
 print_diagnostics <- function(paired, arms, details, tolerance_note = NULL,
                               paired_interval = format_paired_interval(paired)) {
   if (details) {
@@ -528,7 +581,7 @@ print_diagnostics <- function(paired, arms, details, tolerance_note = NULL,
     statistics <- c(paired, unlist(lapply(arms, `[`, arm_columns)),
                     unlist(lapply(arms, `[`, "weight_ess")))
     columns <- sub("\\.", "_", names(statistics))
-    cat(paste(columns, collapse = ","), paste(sprintf("%.15g", statistics), collapse = ","), sep = "\n")
+    cat(paste(columns, collapse = ","), paste(format_detail_numbers(statistics), collapse = ","), sep = "\n")
   } else {
     cat(sprintf(paste("A minus B is %.6g (SE %.6g, nominal 95%% Wald interval %s).",
                       "%s"),
@@ -759,7 +812,7 @@ tryCatch({
   if (details) {
     comparisons <- rbind(comparisons, interval_width_ratio_to_a = ratios)
     rows <- vapply(colnames(comparisons), function(candidate) {
-      paste(c(candidate, sprintf("%.15g", comparisons[, candidate])), collapse = ",")
+      paste(c(candidate, format_detail_numbers(comparisons[, candidate])), collapse = ",")
     }, character(1))
     cat(paste(c("candidate", rownames(comparisons)), collapse = ","), rows, sep = "\n")
   } else {

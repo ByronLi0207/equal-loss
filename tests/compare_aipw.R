@@ -208,6 +208,17 @@ test_compare_aipw <- function() {
             any(grepl("Width ratio (B/A) is undefined.", tie$stdout, fixed = TRUE)),
             "Recommendation: both intervals are equally wide. The paired 95% interval includes zero." %in% tie$stdout)
 
+  # The scores are 2^52 and 2^52 +/- 1. The SE of each two-row mean is 1/2.
+  nearby <- run_boundary(c("0,False,50%,0,4503599627370496,0,4503599627370496",
+                           "4503599627370497,True,50%,0,4503599627370497,2,4503599627370497"))
+  nearby_summary <- run()
+  stopifnot("large integer scores one unit apart give equal interval widths" =
+              isTRUE(all.equal(nearby$se, c(.5, .5))) &&
+              identical(nearby$interval_width_ratio_to_a, c(1L, 1L)) &&
+              nearby_summary$status == 0L &&
+              "Recommendation: both intervals are equally wide. The paired 95% interval includes zero." %in%
+                nearby_summary$stdout)
+
   # The widths are proportional to SE even when their ratio exceeds double precision.
   width_rows <- function(a, b) {
     c(sprintf("0,0,.5,0,%g,0,%g", c(a, -a), c(b, -b)),
@@ -323,6 +334,47 @@ test_compare_aipw <- function() {
   bad_row("1,200,1,.5,1,2,1,2", "8", "expected 7 fields, found 8")
   bad_row('"1,25",1,.5,1,2,1,2', "['\"]?y|1", "expected a finite number")
   bad_row("1e999,1,.5,1,2,1,2", "['\"]?y|1", "expected a finite number")
+  localized_row <- function(outcome, probability) {
+    writeLines(c(header, valid_row, "", paste(outcome, "PASS", probability, "1,2,1,2", sep = ",")), input,
+               useBytes = TRUE)
+    run(c("--details", input))
+  }
+  period <- localized_row('"1,250.50"', "50%")
+  spaced_percent <- localized_row('"1,250.50"', '"50\u202f%"')
+  comma_percent <- localized_row("2", '"0,050%"')
+  comma_outcome <- localized_row('"0,050"', "50%")
+  grouped_zero <- localized_row('"0,000"', "50%")
+  plain_zero <- localized_row("0", "50%")
+  precise_percent <- localized_row("2", '99.99999999999999%')
+  precise_decimal <- localized_row("2", '0.9999999999999999')
+  precise_exponent <- localized_row("2", '9.999999999999999e-1')
+  precise_diagnostics <- run(c("--diagnostics", "--details", input))
+  csv_field <- function(result, column) {
+    fields <- strsplit(result$stdout, ",", fixed = TRUE)
+    fields[[2L]][match(column, fields[[1L]])]
+  }
+  check_numeric_cases <- c(
+    "a narrow no-break space before the percent sign has no effect" =
+      period$status == 0L && identical(spaced_percent, period),
+    "a zero-prefixed comma in a percentage is rejected at its CSV row and column" =
+      comma_percent$status == 1L &&
+      any(grepl("line 4, column 'q': expected a finite number. Use a decimal point", comma_percent$stderr,
+                fixed = TRUE)),
+    "a zero-prefixed comma in an outcome is rejected at its CSV row and column" =
+      comma_outcome$status == 1L &&
+      any(grepl("line 4, column 'y': expected a finite number. Use a decimal point", comma_outcome$stderr,
+                fixed = TRUE)),
+    "grouped and ungrouped zero agree" =
+      plain_zero$status == 0L && identical(grouped_zero, plain_zero),
+    "a probability one representable step below one survives percent and scientific input" =
+      precise_decimal$status == 0L && identical(precise_percent, precise_decimal) &&
+      identical(precise_exponent, precise_decimal),
+    "comparison and diagnostic CSVs keep a probability just below one" =
+      precise_percent$status == 0L && precise_diagnostics$status == 0L &&
+      csv_field(precise_percent, "q_max") == "0.99999999999999989" &&
+      csv_field(precise_diagnostics, "treated_q_max") == "0.99999999999999989"
+  )
+  if (any(!check_numeric_cases)) stop(paste(names(check_numeric_cases)[!check_numeric_cases], collapse = "\n"))
   bad_row("1,2,.5,1,2,1,2", "['\"]?a|2", "expected 0 or 1")
   bad_row("1,1,1,1,2,1,2", "'q'", "expected a probability strictly between 0 and 1",
           c("--diagnostics", input))
@@ -338,6 +390,15 @@ test_compare_aipw <- function() {
   bytes <- charToRaw(paste0(header, "\r\n", valid_row, "\r\n", "1,0,.6,"))
   writeBin(c(bytes, as.raw(0), charToRaw("1,2,1,2\r\n")), input)
   expect_error(run(), 3L, "8", "NUL byte")
+
+  excel_rows <- paste0(header, "\r\n", valid_row, "\r\n", "2,1,.5,2,3,2,3\r\n")
+  excel_boms <- list("UTF-16LE" = c(0xff, 0xfe), "UTF-16BE" = c(0xfe, 0xff),
+                     "UTF-32LE" = c(0xff, 0xfe, 0, 0), "UTF-32BE" = c(0, 0, 0xfe, 0xff))
+  for (encoding in names(excel_boms)) {
+    bytes <- iconv(excel_rows, from = "UTF-8", to = encoding, toRaw = TRUE)[[1L]]
+    writeBin(c(as.raw(excel_boms[[encoding]]), bytes), input)
+    expect_error(run(), 1L, "1", "Save the CSV as UTF-8")
+  }
 
   bytes <- charToRaw(paste0(header, ",note,region\r\n", valid_row, ",,\r\n\r\n",
                             valid_row, ',"Montr\u00e9al, QC","'))

@@ -235,6 +235,99 @@ test_crossfit_aipw <- function() {
     stopifnot(run(invalid) == 1L, any(grepl("--folds", readLines(stderr), fixed = TRUE)),
               identical(readBin(output, "raw", n = file.size(output)), saved_output))
   }
+
+  office_rows <- c(
+    '" Record\u00a0ID "," Treatment\tFlag "," Chance\u00a0of Offer ","\u00a0Margin\u00a0"',
+    '"0001",false,40%,100', "", '"0002",true,60%,124',
+    '"0003",fail,40%,104', '"0004",pass,60%,132'
+  )
+  bytes <- charToRaw(paste0(paste(office_rows, collapse = "\r\n"), "\r\n"))
+  writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), bytes), input)
+  office_args <- c("--prepare", input, "--folds", "2", "--output", output,
+                   "--id", "record_id", "--treatment", "treatment_flag",
+                   "--probability", "chance-of-offer", "--outcome", "margin",
+                   "--model-a", "~ 1", "--model-b", "~ 1")
+  stopifnot("prepare resolves quoted header aliases with tabs and non-breaking spaces" =
+              run(office_args) == 0L)
+  csv <- readLines(output, encoding = "UTF-8")
+  csv[1L] <- sub("^\ufeff", "", csv[1L])
+  office_predictions <- read.csv(text = csv, encoding = "UTF-8", check.names = FALSE,
+                                 colClasses = c("character", rep("numeric", 7L)))
+  stopifnot(identical(office_predictions[[1L]], sprintf("%04d", 1:4)),
+            identical(office_predictions$a, c(0, 1, 0, 1)),
+            identical(office_predictions$q, c(.4, .6, .4, .6)),
+            identical(office_predictions$y, c(100, 124, 104, 132)))
 }
 
 test_crossfit_aipw()
+
+test_crossfit_diagnostics <- function() {
+  input <- tempfile(tmpdir = ".work", fileext = ".csv")
+  output <- tempfile(tmpdir = ".work", fileext = ".csv")
+  stdout <- tempfile(tmpdir = ".work")
+  stderr <- tempfile(tmpdir = ".work")
+  on.exit(unlink(c(input, output, stdout, stderr)))
+
+  header <- "Transaction ID,Test-Arm,Choice Probability,Net Sales,Prior Amount"
+  check_rejection <- function(rows, formula, messages) {
+    writeLines(c(header, rows), input)
+    args <- c("--prepare", input, "--folds", "2", "--output", output,
+              "--id", "transaction_id", "--treatment", "test_arm", "--probability", "choice_probability",
+              "--outcome", "net_sales", "--model-a", formula, "--model-b", "~ 1")
+    status <- system2(file.path(R.home("bin"), "Rscript"),
+                      c("--vanilla", shQuote(c("scripts/compare-aipw.R", args))),
+                      stdout = stdout, stderr = stderr)
+    error <- readLines(stderr)
+    status == 1L && length(readLines(stdout)) == 0L && !file.exists(output) &&
+      length(error) == 1L && all(vapply(messages, grepl, logical(1), x = error, fixed = TRUE))
+  }
+
+  counts_fix <- "Re-export with at least two rows in each treatment group."
+  single_row <- check_rejection("0007,FAIL,30%,12,1", "~ 1",
+                                c("line 1, column 'Test-Arm'", "--folds 2", "1 control and 0 treated", counts_fix))
+  missing_arm <- check_rejection(c("0007,FAIL,30%,12,1", "0008,FALSE,30%,15,2", "0009,fail,30%,20,3"),
+                                 "~ 1", c("line 1, column 'Test-Arm'", "--folds 2", "3 control and 0 treated", counts_fix))
+  small_arm <- check_rejection(c("0007,FAIL,30%,12,1", "0008,FALSE,30%,15,2", "",
+                                 "0009,TRUE,30%,20,3", "0010,fail,30%,21,4"),
+                               "~ 1", c("line 1, column 'Test-Arm'", "--folds 2", "3 control and 1 treated", counts_fix))
+  invalid_predictor <- check_rejection(
+    c("0001,FAIL,30%,12,-1", "0002,PASS,70%,13,1", "0003,FALSE,30%,15,2", "0004,TRUE,70%,20,2",
+      "0005,fail,30%,21,3", "0006,pass,70%,23,3", "0007,FAIL,30%,22,4", "0008,PASS,70%,26,4"),
+    "~ log(prior_amount)",
+    c("line 2, column 'Prior Amount'", "model A", "log(prior_amount)", "Use values in the domain of the formula")
+  )
+  stopifnot("a single-row export identifies the treatment column and required counts" = single_row,
+            "a missing arm requests both treatment groups" = missing_arm,
+            "one member in an arm cannot be fixed by lowering the fold count" = small_arm,
+            "a non-finite held-out prediction identifies the original predictor" = invalid_predictor)
+}
+
+test_crossfit_diagnostics()
+
+test_crossfit_percent_roundtrip <- function() {
+  input <- tempfile(tmpdir = ".work", fileext = ".csv")
+  output <- tempfile(tmpdir = ".work", fileext = ".csv")
+  stdout <- tempfile(tmpdir = ".work")
+  stderr <- tempfile(tmpdir = ".work")
+  on.exit(unlink(c(input, output, stdout, stderr)))
+
+  writeLines(c('"Transaction ID","Test-Arm","Choice Probability","Net Sales"',
+               "0007,FAIL,25%,7", "0008,PASS,99.99999999999999%,20", "",
+               "0009,FALSE,25%,11", "0010,TRUE,99.99999999999999%,30"), input)
+  run <- function(args) {
+    system2(file.path(R.home("bin"), "Rscript"),
+            c("--vanilla", shQuote(c("scripts/compare-aipw.R", args))), stdout = stdout, stderr = stderr)
+  }
+  prepared <- run(c("--prepare", input, "--folds", "2", "--output", output,
+                    "--id", "transaction_id", "--treatment", "test_arm", "--probability", "choice_probability",
+                    "--outcome", "net_sales", "--model-a", "~ 1", "--model-b", "~ 1"))
+  stopifnot("a percentage one double below one is accepted" = prepared == 0L && length(readLines(stderr)) == 0L)
+  predictions <- read.csv(output, fileEncoding = "UTF-8-BOM")
+  stopifnot(identical(predictions$q, rep(c(.25, 1 - .Machine$double.eps / 2), 2L)))
+  compared <- run(c("--details", output))
+  stopifnot(compared == 0L, length(readLines(stderr)) == 0L)
+  estimates <- read.csv(text = readLines(stdout))
+  stopifnot(all(estimates$ate == (20 + 30 - 7 - 11) / 2))
+}
+
+test_crossfit_percent_roundtrip()

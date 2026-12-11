@@ -104,9 +104,12 @@ experiment_month_rows <- function(table, date_column, options) {
 prepare_column_indices <- function(table, columns) {
   keys <- tolower(trimws(columns))
   indices <- match(keys, table$header)
-  header_aliases <- gsub("[ _-]+", "_", table$header)
+  separator_alias <- function(names) {
+    gsub("[\\h_-]+", "_", trimws(names, whitespace = "[\\h]"), perl = TRUE)
+  }
+  header_aliases <- separator_alias(table$header)
   for (i in which(is.na(indices))) {
-    alias <- gsub("[ _-]+", "_", keys[i])
+    alias <- separator_alias(keys[i])
     candidates <- which(header_aliases == alias)
     if (length(candidates) > 1L) {
       labels <- paste(encodeString(table$labels[candidates], quote = "'"), collapse = ", ")
@@ -126,9 +129,18 @@ prepare_column_indices <- function(table, columns) {
   indices
 }
 
-experiment_folds <- function(treatment, folds) {
-  if (min(tabulate(treatment + 1L, nbins = 2L)) < folds) {
-    stop("use --folds no greater than the number of rows in the smaller treatment group")
+experiment_folds <- function(treatment, folds, header_line, column) {
+  counts <- tabulate(treatment + 1L, nbins = 2L)
+  smaller <- min(counts)
+  if (smaller < folds) {
+    fix <- if (smaller < 2L) {
+      "Re-export with at least two rows in each treatment group."
+    } else {
+      sprintf("Lower --folds to %d or re-export with enough rows in both groups.", smaller)
+    }
+    csv_error(header_line, column,
+              sprintf("--folds %d needs at least %d rows in each treatment group. Found %d control and %d treated. %s",
+                      folds, folds, counts[1L], counts[2L], fix))
   }
   # Shuffle within each arm before balancing. Use the same split for both models.
   set.seed(2026L, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
@@ -174,17 +186,27 @@ predict_experiment <- function(formula, variables, data, outcome, training, hold
     stop("model ", label, ", ", arm, " training rows (starting at line ", lines[training[1L]],
          "): some terms cannot be fitted. Use more varied training rows or remove redundant terms")
   }
-  predicted <- tryCatch(stats::predict(model, newdata = frame[holdout, , drop = FALSE]),
-                        error = function(error) {
-                          stop("model ", label, ", ", arm, " predictions (starting at line ",
-                               lines[holdout[1L]], "): ", conditionMessage(error),
-                               ". Check the formula and its predictor columns")
-                        })
+  prediction_warnings <- list()
+  predicted <- tryCatch(
+    withCallingHandlers(stats::predict(model, newdata = frame[holdout, , drop = FALSE]),
+                        warning = function(condition) {
+                          prediction_warnings[[length(prediction_warnings) + 1L]] <<- condition
+                          invokeRestart("muffleWarning")
+                        }),
+    error = function(error) {
+      stop("model ", label, ", ", arm, " predictions (starting at line ",
+           lines[holdout[1L]], "): ", conditionMessage(error),
+           ". Check the formula and its predictor columns")
+    })
   bad <- which(!is.finite(predicted))[1L]
   if (!is.na(bad)) {
-    csv_error(lines[holdout[bad]], paste0("'model ", label, " formula'"),
-              "prediction is not finite. Check the formula and the predictor values")
+    columns <- unique(encodeString(labels[variables], quote = "'"))
+    if (!length(columns)) columns <- paste0("'model ", label, " formula'")
+    csv_error(lines[holdout[bad]], columns,
+              paste0("model ", label, ", ", arm, " prediction is not finite for ", deparse1(formula[[3L]]),
+                     ". Use values in the domain of the formula or revise the formula."))
   }
+  for (condition in prediction_warnings) warning(condition)
   predicted
 }
 
@@ -235,7 +257,7 @@ prepare_experiment <- function(input, options) {
   if (any(predictor_keys %in% c(tolower(trimws(raw_columns)), ".", ".experiment_outcome"))) {
     stop("list the pre-treatment predictors in each formula. Leave out the ID, date, treatment, probability and outcome")
   }
-  table <- read_csv_table(input, character())
+  table <- read_csv_table(input, character(), min_rows = if (crossfit) 1L else 2L)
   selected <- prepare_column_indices(table, c(raw_columns, predictors))
   idx <- setNames(head(selected, length(raw_columns)), roles)
   predictor_indices <- tail(selected, length(predictors))
@@ -275,7 +297,7 @@ prepare_experiment <- function(input, options) {
   outcome_column <- idx[["outcome"]]
   y <- numeric_column(fields[, outcome_column], table$labels[outcome_column], lines, role = "y")
   if (crossfit) {
-    assignment <- experiment_folds(treatment, options$folds)
+    assignment <- experiment_folds(treatment, options$folds, table$lines[1L], label(treatment_column))
     evaluation <- seq_along(ids)
     holdouts <- split(evaluation, assignment)
   } else {

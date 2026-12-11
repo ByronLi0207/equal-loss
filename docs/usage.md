@@ -10,7 +10,7 @@ Use UTF-8 CSV with one physical line per observation. Include both treated and c
 
 Use unique column names. Headers may contain surrounding spaces and use either case. Extra columns, blank lines, a UTF-8 BOM and CRLF are accepted. The leading row-name column from base R's `write.csv()` and unnamed trailing columns with no values are ignored.
 
-Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma is the decimal mark in your source, export `1.240` for that value.
+Use a period as the decimal mark. A quoted `"1,240"` is read as 1240. If a comma is the decimal mark in your source, export `1.240` for that value. A value such as `"0,050"` must be exported as `0.050`.
 
 Treatment accepts `0`/`1`, `FALSE`/`TRUE` and `fail`/`pass`. Write assignment probabilities as decimals or with an explicit percent sign, such as `40%`.
 
@@ -43,7 +43,7 @@ For this plain prediction CSV, keep the preparation command and outcome unit for
 
 To rerun for another pair of months, set `--train` and `--holdout` in YYYY-MM order. The date column accepts YYYY-MM, YYYY-MM-DD, YYYY/MM/DD and month-first M/D/YYYY. For day-first Excel dates, format the entire date column as `yyyy-mm-dd` before saving as CSV UTF-8.
 
-Use the exported column names in the options and formulas. For headers with spaces, use shell quotes around the option value (such as `--id 'Customer ID'`) and backticks inside a single-quoted formula (such as `` --model-a '~ `Prior Orders`' ``). When a name has no exact match after case and space trimming, a single variant using spaces, underscores or hyphens is accepted. Unused columns are ignored.
+Use the exported column names in the options and formulas. For headers with spaces, use shell quotes around the option value (such as `--id 'Customer ID'`) and backticks inside a single-quoted formula (such as `` --model-a '~ `Prior Orders`' ``). When a name has no exact match after case and space trimming, a single variant using horizontal whitespace (including tabs and non-breaking spaces), underscores or hyphens is accepted. Unused columns are ignored.
 
 Use one row per unit across the two months, with both treatment groups in each month. If an observed outcome is pending, wait for it and re-export. Use assignment probabilities from the experiment and predictors measured before treatment. List each text predictor with its own `--categorical` option. Every held-out category must appear in both training groups for the models that use it.
 
