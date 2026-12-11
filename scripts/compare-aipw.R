@@ -374,7 +374,25 @@ weight_concentration_groups <- function(arms) {
   }, character(1))
 }
 
-print_diagnostics <- function(paired, arms, details, tolerance_note = NULL) {
+format_paired_interval <- function(paired, tolerance = NULL) {
+  endpoints <- paired[c("delta_ci_lower", "delta_ci_upper")]
+  displayed <- sprintf("%.6g", endpoints)
+  if (!is.null(tolerance)) {
+    for (format in c("%.15g", "%.17g")) {
+      rounded <- as.numeric(displayed)
+      # Preserve whether each endpoint lies below, on or above each boundary.
+      different_side <- !is.finite(rounded) |
+        sign(rounded + tolerance) != sign(endpoints + tolerance) |
+        sign(rounded - tolerance) != sign(endpoints - tolerance)
+      if (!any(different_side)) break
+      displayed[different_side] <- sprintf(format, endpoints[different_side])
+    }
+  }
+  sprintf("[%s, %s]", displayed[1L], displayed[2L])
+}
+
+print_diagnostics <- function(paired, arms, details, tolerance_note = NULL,
+                              paired_interval = format_paired_interval(paired)) {
   if (details) {
     arm_columns <- setdiff(names(arms[[1L]]), "weight_ess")
     statistics <- c(paired, unlist(lapply(arms, `[`, arm_columns)),
@@ -388,10 +406,9 @@ print_diagnostics <- function(paired, arms, details, tolerance_note = NULL) {
     } else {
       tolerance_note
     }
-    cat(sprintf(paste("A minus B is %.6g (SE %.6g, nominal 95%% Wald interval [%.6g, %.6g]).",
+    cat(sprintf(paste("A minus B is %.6g (SE %.6g, nominal 95%% Wald interval %s).",
                       "%s"),
-                paired["delta_ate"], paired["delta_se"], paired["delta_ci_lower"],
-                paired["delta_ci_upper"], conclusion), "\n", sep = "")
+                paired["delta_ate"], paired["delta_se"], paired_interval, conclusion), "\n", sep = "")
   }
 }
 
@@ -495,9 +512,12 @@ tryCatch({
   arms <- list(control = arm_statistics(data, 0), treated = arm_statistics(data, 1))
   weight_warnings <- weight_concentration_groups(arms)
   if (report) {
-    tolerance_note <- paired_tolerance_note(paired, report_options$tolerance)
-    write_model_report(args[1L], report_options, comparisons, paired, arms, weight_warnings, tolerance_note)
-    print_diagnostics(paired, arms, FALSE, tolerance_note)
+    tolerance <- if (!is.null(report_options$tolerance)) read_tolerance(report_options$tolerance)
+    tolerance_note <- paired_tolerance_note(paired, tolerance)
+    paired_interval <- format_paired_interval(paired, tolerance)
+    write_model_report(args[1L], report_options, comparisons, paired, arms, weight_warnings,
+                       tolerance_note, paired_interval)
+    print_diagnostics(paired, arms, FALSE, tolerance_note, paired_interval)
     cat("Wrote ", report_options$output, ".\n", sep = "")
     if (length(weight_warnings)) {
       cat("Warning: concentrated weights. See the report for details.\n", file = stderr())

@@ -53,9 +53,8 @@ apply_report_settings <- function(options, settings) {
   options
 }
 
-paired_tolerance_note <- function(paired, value) {
-  if (is.null(value)) return(NULL)
-  tolerance <- read_tolerance(value)
+paired_tolerance_note <- function(paired, tolerance) {
+  if (is.null(tolerance)) return(NULL)
   lower <- paired[["delta_ci_lower"]]
   upper <- paired[["delta_ci_upper"]]
   if (lower >= -tolerance && upper <= tolerance) return("The paired interval is within the tolerance.")
@@ -70,7 +69,8 @@ markdown_code <- function(value) {
   paste0(fence, value, fence)
 }
 
-write_model_report <- function(input, options, comparisons, paired, arms, weight_warnings, tolerance_note) {
+write_model_report <- function(input, options, comparisons, paired, arms, weight_warnings,
+                               tolerance_note, paired_interval) {
   path <- options$output
   check_output_path(path, input)
 
@@ -117,8 +117,7 @@ write_model_report <- function(input, options, comparisons, paired, arms, weight
     "| Model | Estimated effect | Nominal 95% Wald interval | Mean squared prediction error |",
     "| --- | ---: | ---: | ---: |",
     model_row("A", comparisons[, "a"]), model_row("B", comparisons[, "b"]),
-    sprintf("| A minus B | %.6g | [%.6g, %.6g] | N/A |", paired["delta_ate"],
-            paired["delta_ci_lower"], paired["delta_ci_upper"])
+    sprintf("| A minus B | %.6g | %s | N/A |", paired["delta_ate"], paired_interval)
   )
   if (!is.null(tolerance_note)) lines <- c(lines, "", tolerance_note)
   if (length(weight_warnings)) {

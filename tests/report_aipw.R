@@ -91,6 +91,39 @@ test_report_aipw <- function() {
               startsWith(warning$stdout[2L], "Wrote ") &&
               endsWith(warning$stdout[2L], paste0(basename(output), ".")) &&
               identical(warning$stderr, "Warning: concentrated weights. See the report for details."))
+
+  interval_text <- function(line) regmatches(line, regexpr("\\[[^]]+\\]", line))
+  check_tolerance_interval <- function(scores, tolerance, expected, verdict) {
+    arms <- c(0, 0, 1, 1)
+    # At q = .5, the paired score is m1_a in control and -m1_a in treatment.
+    writeLines(c("y,a,q,m0_a,m1_a,m0_b,m1_b",
+                 sprintf("0,%d,.5,0,%.17g,0,0", arms, (1 - 2 * arms) * scores)), input)
+    result <- run(c(args, "--tolerance", tolerance))
+    report <- readLines(output)
+    interval <- interval_text(report[startsWith(report, "| A minus B |")])
+    endpoints <- as.numeric(strsplit(substring(interval, 2L, nchar(interval) - 1L), ",")[[1L]])
+    limit <- as.numeric(tolerance)
+    stopifnot("displayed paired interval agrees with the tolerance verdict" =
+                result$status == 0L && length(result$stderr) == 0L &&
+                identical(interval, interval_text(result$stdout[1L])) &&
+                grepl(verdict, result$stdout[1L], fixed = TRUE) && verdict %in% report &&
+                identical(sign(endpoints + limit), sign(expected + limit)) &&
+                identical(sign(endpoints - limit), sign(expected - limit)))
+  }
+
+  offsets <- (0:3) / 10
+  margin <- qnorm(.975) * sd(offsets) / sqrt(length(offsets))
+  lower <- -0.5000001
+  scores <- lower + offsets - mean(offsets) + margin
+  expected <- lower + c(0, 2 * margin)
+  crosses <- "The paired interval crosses a tolerance boundary."
+  outside <- "The paired interval is entirely outside the tolerance."
+  check_tolerance_interval(scores, "0.5", expected, crosses)
+  check_tolerance_interval(-scores, "0.5", -rev(expected), crosses)
+  above <- 0.5 + .Machine$double.eps / 2
+  check_tolerance_interval(rep(above, 4), "0.5", rep(above, 2), outside)
+  check_tolerance_interval(rep(0.5000001, 4), "0.50000005", rep(0.5000001, 2), outside)
+  check_tolerance_interval(rep(0.5, 4), "0.5", rep(0.5, 2), "The paired interval is within the tolerance.")
 }
 
 test_report_aipw()
