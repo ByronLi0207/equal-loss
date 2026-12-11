@@ -1,5 +1,7 @@
 csv_error <- function(line, column, message) {
-  stop(sprintf("line %d, column %s: %s", line, column, message), call. = FALSE)
+  label <- if (length(column) == 1L) "column" else "columns"
+  stop(sprintf("line %d, %s %s: %s", line, label, paste(column, collapse = ", "), message),
+       call. = FALSE)
 }
 
 read_csv_lines <- function(path) {
@@ -180,7 +182,15 @@ read_csv_table <- function(path, required, allow_run = FALSE) {
     settings <- read_run_settings(lines[numbers], numbers)
     line_numbers <- line_numbers[line_numbers > separator]
     if (!length(line_numbers)) csv_error(separator + 1L, 1L, "expected a prediction header")
-    required <- c(tolower(settings$id), tolower(prediction_fields))
+    required <- c(settings$id, unname(prediction_fields))
+  }
+  header_line <- line_numbers[1L]
+  # Delimiters inside quoted column names do not indicate the export format.
+  unquoted_header <- gsub('"(?:[^"]++|"")*+"', "", lines[header_line], perl = TRUE)
+  if (grepl(";", unquoted_header, fixed = TRUE) && !grepl(",", unquoted_header, fixed = TRUE)) {
+    stop(sprintf(paste("The header at line %d uses semicolons as separators.",
+                       "Re-export as a comma-separated CSV with a period as the decimal mark."),
+                 header_line), call. = FALSE)
   }
   fields <- csv_fields(lines[line_numbers], line_numbers)
   labels <- field_values(fields[[1L]])
@@ -189,12 +199,15 @@ read_csv_table <- function(path, required, allow_run = FALSE) {
   # Base R write.csv() uses an empty quoted header for its leading row names.
   if (trimws(fields[[1L]][1L]) == '""') unnamed[1L] <- FALSE
   blank <- which(unnamed)[1L]
-  if (!is.na(blank)) csv_error(line_numbers[1L], blank, "expected a column name")
+  if (!is.na(blank)) csv_error(header_line, blank, "expected a column name")
   duplicate <- anyDuplicated(header)
-  if (duplicate) csv_error(line_numbers[1L], duplicate, "duplicate column name")
-  missing <- setdiff(required, header)
+  if (duplicate) csv_error(header_line, duplicate, "duplicate column name")
+  required_keys <- tolower(required)
+  missing <- required[match(setdiff(required_keys, header), required_keys)]
   if (length(missing)) {
-    csv_error(line_numbers[1L], paste0("'", missing[1L], "'"), "required column is missing")
+    problem <- if (length(missing) == 1L) "required column is missing." else "required columns are missing."
+    csv_error(header_line, encodeString(missing, quote = "'"),
+              paste(problem, "Add the missing columns or rename existing headers to match."))
   }
   width <- lengths(fields)
   bad <- which(width != length(header))[1L]
@@ -202,8 +215,11 @@ read_csv_table <- function(path, required, allow_run = FALSE) {
     csv_error(line_numbers[bad], min(width[bad], length(header)) + 1L,
               sprintf("expected %d fields, found %d", length(header), width[bad]))
   }
-  if (length(fields) < 3L) {
-    csv_error(tail(line_numbers, 1L) + 1L, 1L, "expected at least two data rows")
+  n_rows <- length(fields) - 1L
+  if (n_rows < 2L) {
+    stop(sprintf(paste("header at line %d: expected at least two data rows, found %d.",
+                       "Add data rows below the header."),
+                 header_line, n_rows), call. = FALSE)
   }
   data <- matrix(unlist(fields[-1L], use.names = FALSE), ncol = length(header), byrow = TRUE)
   list(data = data, header = header, labels = labels, lines = line_numbers, settings = settings)

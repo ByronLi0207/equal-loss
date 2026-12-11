@@ -234,6 +234,42 @@ test_compare_aipw <- function() {
   }
 
   valid_row <- "1,0,.5,1,2,1,2"
+  writeLines(c(header, valid_row), input)
+  one_row <- run()
+  stopifnot("one data row reports the actual row count and how to fix it" =
+              one_row$status == 1L && length(one_row$stdout) == 0L && length(one_row$stderr) == 1L &&
+              grepl(basename(input), one_row$stderr, fixed = TRUE) &&
+              grepl("line 1", one_row$stderr, fixed = TRUE) &&
+              !grepl("line 3", one_row$stderr, fixed = TRUE) &&
+              grepl("expected at least two data rows, found 1", one_row$stderr, fixed = TRUE) &&
+              grepl("Add data rows below the header", one_row$stderr, fixed = TRUE))
+
+  header_names <- strsplit(header, ",", fixed = TRUE)[[1L]]
+  for (labels in list(header_names, paste0('"', header_names, '"'))) {
+    writeLines(c("", paste(labels, collapse = ";"), "1;0;.5;1;2;1;2", "2;1;.5;2;3;2;3"), input)
+    semicolon_csv <- run()
+    stopifnot("semicolon-delimited CSV identifies the header and asks for commas" =
+                semicolon_csv$status == 1L && length(semicolon_csv$stdout) == 0L &&
+                length(semicolon_csv$stderr) == 1L &&
+                grepl(basename(input), semicolon_csv$stderr, fixed = TRUE) &&
+                grepl("line 2", semicolon_csv$stderr, fixed = TRUE) &&
+                grepl("semicolon", semicolon_csv$stderr, ignore.case = TRUE) &&
+                grepl("comma-separated CSV", semicolon_csv$stderr, fixed = TRUE) &&
+                grepl("period as the decimal mark", semicolon_csv$stderr, fixed = TRUE))
+  }
+
+  writeLines(c("", 'y,a,q,m1_a,"outcome; notes"', "1,0,.5,1,ok", "2,1,.5,2,ok"), input)
+  missing_columns <- run()
+  stopifnot("CSV header error lists every missing required column" =
+              missing_columns$status == 1L && length(missing_columns$stdout) == 0L &&
+              length(missing_columns$stderr) == 1L &&
+              grepl(basename(input), missing_columns$stderr, fixed = TRUE) &&
+              grepl("line 2", missing_columns$stderr, fixed = TRUE) &&
+              all(vapply(c("'m0_a'", "'m0_b'", "'m1_b'"), grepl, logical(1),
+                         x = missing_columns$stderr, fixed = TRUE)) &&
+              grepl("rename existing headers to match", missing_columns$stderr, fixed = TRUE) &&
+              !grepl("semicolon", missing_columns$stderr, ignore.case = TRUE))
+
   bad_row <- function(row, column, reason, args = input) {
     writeLines(c(header, valid_row, "", row), input)
     expect_error(run(args), 4L, column, reason)
