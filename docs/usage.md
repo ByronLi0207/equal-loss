@@ -80,18 +80,18 @@ Run the block below to create `crm-margin-predictions.csv` from the [synthetic r
 The two commands share the months and formulas set at the top of the block.
 
 ```sh
-(
-  set -- --train 2026-09 --holdout 2026-10 \
-    --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
-    --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
-
-  Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-margin.csv \
-    --output crm-margin-predictions.csv --id customer_id --date assignment_date \
-    --treatment offer_assigned --probability offer_probability \
-    --outcome net_margin_30d_cad --categorical acquisition_channel "$@" &&
-  Rscript --vanilla scripts/compare-aipw.R --report crm-margin-predictions.csv \
-    --output crm-margin-report.md --unit 'CAD per customer' "$@"
-)
+Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-margin.csv \
+  --output crm-margin-predictions.csv --id customer_id --date assignment_date \
+  --treatment offer_assigned --probability offer_probability \
+  --outcome net_margin_30d_cad --categorical acquisition_channel \
+  --train 2026-09 --holdout 2026-10 \
+  --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
+  --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
+Rscript --vanilla scripts/compare-aipw.R --report crm-margin-predictions.csv \
+  --output crm-margin-report.md --unit 'CAD per customer' \
+  --train 2026-09 --holdout 2026-10 \
+  --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
+  --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
 ```
 
 Set `--unit` to the unit of the observed outcome. The report gets the group counts from the prediction rows. Use the original `customer_id` in `crm-margin-predictions.csv` to look up a customer.
