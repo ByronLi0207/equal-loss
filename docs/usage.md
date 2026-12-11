@@ -77,21 +77,25 @@ Predictors are numeric unless listed with --categorical (repeat as needed).
 
 Run the block below to create `crm-margin-predictions.csv` from the [synthetic retail example](../examples/crm-margin.csv) and write the report. The 72 customers are split between September and October. Offer probabilities are 0.40 for email, 0.60 for app push and 0.50 for SMS. The outcome is the 30-day net margin after coupon cost, in CAD per customer.
 
-The two commands share the months and formulas set at the top of the block.
+Set the training month, holdout month and formulas once for both commands.
 
 ```sh
+train_month=2026-09
+holdout_month=2026-10
+model_a='~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel'
+model_b="$model_a + prior_30d_app_sessions"
+
 Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-margin.csv \
   --output crm-margin-predictions.csv --id customer_id --date assignment_date \
   --treatment offer_assigned --probability offer_probability \
   --outcome net_margin_30d_cad --categorical acquisition_channel \
-  --train 2026-09 --holdout 2026-10 \
-  --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
-  --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
+  --train "$train_month" --holdout "$holdout_month" \
+  --model-a "$model_a" --model-b "$model_b"
+
 Rscript --vanilla scripts/compare-aipw.R --report crm-margin-predictions.csv \
   --output crm-margin-report.md --unit 'CAD per customer' \
-  --train 2026-09 --holdout 2026-10 \
-  --model-a '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel' \
-  --model-b '~ prior_30d_net_margin_cad + prior_30d_orders + acquisition_channel + prior_30d_app_sessions'
+  --train "$train_month" --holdout "$holdout_month" \
+  --model-a "$model_a" --model-b "$model_b"
 ```
 
 Set `--unit` to the unit of the observed outcome. The report gets the group counts from the prediction rows. Use the original `customer_id` in `crm-margin-predictions.csv` to look up a customer.

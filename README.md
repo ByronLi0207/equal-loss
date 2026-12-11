@@ -45,12 +45,11 @@ For the job-training case, follow the linked setup first.
 | --- | --- |
 | [Estimate the paired difference](docs/usage.md#estimate-the-difference-between-the-models) | `Rscript --vanilla scripts/compare-aipw.R --diagnostics examples/campaign-spend.csv` |
 | [Export comparison CSV](docs/usage.md#export-the-comparison-as-csv) | `Rscript --vanilla scripts/compare-aipw.R --details examples/campaign-spend.csv` |
-| [Prepare predictions](docs/usage.md#prepare-predictions-from-an-experiment-csv) | `Rscript --vanilla scripts/compare-aipw.R --prepare examples/crm-offer.csv --output crm-aipw.csv --id customer_id --date campaign_month --treatment offer_assigned --probability offer_probability --outcome net_margin_30d_usd --train 2026-10 --holdout 2026-11 --categorical assignment_channel --model-a '~ prior_30d_net_margin_usd + prior_30d_orders + assignment_channel' --model-b '~ prior_30d_net_margin_usd + prior_30d_orders + assignment_channel + prior_30d_app_sessions'` |
+| [Prepare predictions](docs/usage.md#prepare-predictions-from-an-experiment-csv) | Use the [coupon experiment CSV](examples/crm-offer.csv) to export held-out predictions with customer IDs. |
 | [Write a monthly report](docs/usage.md#write-a-monthly-markdown-report) | Run the two commands in the linked section: `--prepare` on `examples/crm-margin.csv`, then `--report`. |
 | [Compare job-training models](docs/case-nsw.md#prepare-the-input) | `Rscript --vanilla scripts/compare-aipw.R .work/nsw-case/nsw-aipw.csv` |
-| [See command options](docs/usage.md#see-command-options) | `Rscript --vanilla scripts/compare-aipw.R --help` |
 
-The [usage guide](docs/usage.md) lists the full commands and their outputs.
+The [usage guide](docs/usage.md) shows how to [export the paired difference and weight diagnostics](docs/usage.md#export-the-paired-difference-and-weights) and lists all [command options](docs/usage.md#see-command-options).
 
 ## Input format
 
